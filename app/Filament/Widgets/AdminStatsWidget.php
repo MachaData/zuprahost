@@ -2,73 +2,87 @@
 
 namespace App\Filament\Widgets;
 
-use App\Models\Client;
-use App\Models\Domain;
-use App\Models\Invoice;
-use App\Models\Payment;
-use App\Models\Service;
-use App\Models\Ticket;
+use App\Filament\Pages\AccountStatement;
+use App\Filament\Resources\InvoiceResource;
+use App\Filament\Resources\ServiceResource;
+use App\Support\Metrics;
 use Filament\Widgets\StatsOverviewWidget as BaseWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 
+/**
+ * Cómo va el negocio: lo que entra cada mes de forma recurrente, lo cobrado
+ * y lo que falta cobrar. Solo lo ve quien trabaja con la facturación.
+ */
 class AdminStatsWidget extends BaseWidget
 {
     protected static ?int $sort = 1;
 
+    protected ?string $heading = 'Indicadores comerciales';
+
+    protected static ?string $pollingInterval = null;
+
+    public static function canView(): bool
+    {
+        return (bool) auth()->user()?->can('view report');
+    }
+
+    protected function getColumns(): int
+    {
+        return 4;
+    }
+
     protected function getStats(): array
     {
-        $monthIncome = Payment::where('status', 'aprobado')
-            ->whereMonth('paid_at', now()->month)
-            ->whereYear('paid_at', now()->year)
-            ->sum('amount');
+        $mrr = Metrics::mrr();
+        $thisMonth = Metrics::collected();
+        $lastMonth = Metrics::collected(now()->subMonthNoOverflow());
+        $receivable = Metrics::receivable();
+        $overdue = Metrics::overdue();
 
-        // Se calcula factura por factura para no compensar la deuda de una
-        // con lo pagado de más en otra.
-        $outstanding = Invoice::outstanding()->get()->sum(fn (Invoice $i) => $i->balance());
-        $overdue = Invoice::overdue()->get()->sum(fn (Invoice $i) => $i->balance());
+        $trend = match (true) {
+            $lastMonth <= 0 && $thisMonth <= 0 => 'Sin cobros todavía',
+            $lastMonth <= 0 => 'El mes pasado no hubo cobros',
+            default => sprintf(
+                '%s%d %% frente al mes pasado',
+                $thisMonth >= $lastMonth ? '+' : '−',
+                abs(round(($thisMonth - $lastMonth) / $lastMonth * 100)),
+            ),
+        };
 
         return [
-            Stat::make('Clientes', Client::count())
-                ->description('Total de clientes')
+            Stat::make('Ingreso recurrente mensual', self::money($mrr))
+                ->description(sprintf(
+                    '%d servicios activos · S/ %s al año',
+                    Metrics::recurringServices(),
+                    number_format(Metrics::arr(), 2),
+                ))
                 ->color('primary')
-                ->icon('heroicon-o-users'),
+                ->icon('heroicon-o-arrow-path')
+                ->url(ServiceResource::getUrl('index', ['activeTab' => 'activos'])),
 
-            Stat::make('Servicios activos', Service::where('status', 'activo')->count())
-                ->description('En funcionamiento')
-                ->color('success')
-                ->icon('heroicon-o-server-stack'),
+            Stat::make('Cobrado este mes', self::money($thisMonth))
+                ->description($trend)
+                ->descriptionIcon($thisMonth >= $lastMonth ? 'heroicon-m-arrow-trending-up' : 'heroicon-m-arrow-trending-down')
+                ->color($thisMonth >= $lastMonth ? 'success' : 'warning')
+                ->icon('heroicon-o-banknotes')
+                ->chart(Metrics::collectedByMonth(6)->values()->all()),
 
-            Stat::make('Por cobrar', 'S/ '.number_format($outstanding, 2))
-                ->description(Invoice::outstanding()->count().' facturas con saldo')
-                ->color($outstanding > 0 ? 'warning' : 'success')
-                ->icon('heroicon-o-document-text'),
+            Stat::make('Por cobrar', self::money($receivable['amount']))
+                ->description($receivable['count'] === 1 ? '1 factura con saldo' : $receivable['count'].' facturas con saldo')
+                ->color($receivable['amount'] > 0 ? 'warning' : 'success')
+                ->icon('heroicon-o-document-text')
+                ->url(AccountStatement::getUrl()),
 
-            Stat::make('Deuda vencida', 'S/ '.number_format($overdue, 2))
-                ->description(Invoice::overdue()->count().' facturas pasadas de fecha')
-                ->color($overdue > 0 ? 'danger' : 'success')
-                ->icon('heroicon-o-clock'),
-
-            Stat::make('Ingresos del mes', 'S/ '.number_format((float) $monthIncome, 2))
-                ->description('Pagos aprobados')
-                ->color('success')
-                ->icon('heroicon-o-banknotes'),
-
-            Stat::make('Dominios por vencer', Domain::whereIn('status', ['por_vencer', 'activo'])
-                ->whereNotNull('expires_at')
-                ->whereDate('expires_at', '<=', now()->addDays(30))->count())
-                ->description('Próximos 30 días')
-                ->color('warning')
-                ->icon('heroicon-o-globe-alt'),
-
-            Stat::make('Tickets abiertos', Ticket::whereIn('status', ['abierto', 'en_proceso'])->count())
-                ->description('Requieren atención')
-                ->color('info')
-                ->icon('heroicon-o-lifebuoy'),
-
-            Stat::make('Clientes deudores', Client::whereHas('invoices', fn ($q) => $q->overdue())->count())
-                ->description('Con facturas vencidas')
-                ->color('danger')
-                ->icon('heroicon-o-exclamation-triangle'),
+            Stat::make('Deuda vencida', self::money($overdue['amount']))
+                ->description($overdue['count'] === 1 ? '1 factura pasada de fecha' : $overdue['count'].' facturas pasadas de fecha')
+                ->color($overdue['amount'] > 0 ? 'danger' : 'success')
+                ->icon('heroicon-o-clock')
+                ->url(InvoiceResource::getUrl('index', ['tableFilters' => ['vencidas' => ['isActive' => true]]])),
         ];
+    }
+
+    protected static function money(float $amount): string
+    {
+        return 'S/ '.number_format($amount, 2);
     }
 }

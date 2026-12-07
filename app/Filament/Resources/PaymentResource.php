@@ -55,20 +55,42 @@ class PaymentResource extends Resource
         return $form->schema([
             Forms\Components\Section::make()->columns(2)->schema([
                 Forms\Components\Select::make('client_id')->label('Cliente')
-                    ->relationship('client', 'name')->searchable()->preload()->required(),
-                Forms\Components\Select::make('invoice_id')->label('Factura')
-                    ->relationship('invoice', 'code')->searchable()->preload(),
-                Forms\Components\TextInput::make('amount')->label('Monto pagado')->numeric()->prefix('S/')->required(),
+                    ->relationship('client', 'name')->searchable()->preload()->required()
+                    ->live()
+                    ->afterStateUpdated(fn (Forms\Set $set) => $set('invoice_id', null)),
+                // Solo las facturas de ese cliente: un pago no puede saldar
+                // la factura de otro.
+                Forms\Components\Select::make('invoice_id')->label('Factura que paga')
+                    ->relationship(
+                        'invoice',
+                        'code',
+                        fn ($query, Forms\Get $get) => $query->when($get('client_id'), fn ($q, $id) => $q->where('client_id', $id)),
+                    )
+                    ->getOptionLabelFromRecordUsing(fn (\App\Models\Invoice $record) => sprintf(
+                        '%s · S/ %s · %s',
+                        $record->code,
+                        number_format((float) $record->total, 2),
+                        Status::label('invoice', $record->status),
+                    ))
+                    ->searchable()->preload()
+                    ->helperText('Sin factura, el pago queda a cuenta y no reduce ningún saldo.')
+                    ->live()
+                    ->afterStateUpdated(function ($state, Forms\Get $get, Forms\Set $set) {
+                        if (blank($get('amount')) && ($invoice = \App\Models\Invoice::find($state))) {
+                            $set('amount', $invoice->balance());
+                        }
+                    }),
+                Forms\Components\TextInput::make('amount')->label('Monto pagado')->numeric()->minValue(0.01)->prefix('S/')->required(),
                 Forms\Components\Select::make('method')->label('Método de pago')
                     ->options(fn () => PaymentMethod::methodOptions())
                     ->default('transferencia')->required(),
                 Forms\Components\DatePicker::make('paid_at')->label('Fecha de pago')->default(now()),
                 Forms\Components\TextInput::make('operation_code')->label('Código de operación'),
-                Forms\Components\Select::make('status')->label('Estado')->options([
-                    'pendiente' => 'Pendiente de validación',
-                    'aprobado' => 'Aprobado',
-                    'rechazado' => 'Rechazado',
-                ])->default('pendiente')->required(),
+                Forms\Components\Select::make('status')->label('Estado')
+                    ->options(Status::options('payment'))
+                    // Lo que registra el equipo ya está conciliado; "por
+                    // validar" es para los comprobantes que sube el cliente.
+                    ->default('aprobado')->required(),
                 Forms\Components\FileUpload::make('receipt_path')->label('Comprobante')
                     ->image()->directory('receipts')->columnSpanFull(),
                 Forms\Components\Textarea::make('admin_note')->label('Observación del administrador')->columnSpanFull(),
@@ -91,9 +113,7 @@ class PaymentResource extends Resource
                 Status::column('status', 'payment', 'Estado'),
             ])
             ->filters([
-                Tables\Filters\SelectFilter::make('status')->label('Estado')->options([
-                    'pendiente' => 'Pendiente', 'aprobado' => 'Aprobado', 'rechazado' => 'Rechazado',
-                ]),
+                Tables\Filters\SelectFilter::make('status')->label('Estado')->options(Status::options('payment')),
             ])
             ->actions([
                 Tables\Actions\Action::make('aprobar')

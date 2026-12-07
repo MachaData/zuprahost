@@ -40,11 +40,28 @@ class HostingResource extends Resource
         return $form->schema([
             Forms\Components\Section::make('Cuenta')->columns(2)->schema([
                 Forms\Components\Select::make('client_id')->label('Cliente')
-                    ->relationship('client', 'name')->searchable()->preload()->required(),
+                    ->relationship('client', 'name')->searchable()->preload()->required()
+                    ->live()
+                    // Dominio y servicio son del cliente: al cambiarlo, lo
+                    // elegido para el anterior deja de valer.
+                    ->afterStateUpdated(function (Forms\Set $set) {
+                        $set('domain_id', null);
+                        $set('service_id', null);
+                    }),
                 Forms\Components\Select::make('domain_id')->label('Dominio principal')
-                    ->relationship('domain', 'name')->searchable()->preload(),
+                    ->relationship(
+                        'domain',
+                        'name',
+                        fn ($query, Forms\Get $get) => $query->when($get('client_id'), fn ($q, $id) => $q->where('client_id', $id)),
+                    )
+                    ->searchable()->preload(),
                 Forms\Components\Select::make('service_id')->label('Servicio asociado')
-                    ->relationship('service', 'name')->searchable()->preload()
+                    ->relationship(
+                        'service',
+                        'name',
+                        fn ($query, Forms\Get $get) => $query->when($get('client_id'), fn ($q, $id) => $q->where('client_id', $id)),
+                    )
+                    ->searchable()->preload()
                     ->live()
                     // Los límites del plan son los del producto contratado:
                     // se copian para no volver a teclearlos en cada alta.
@@ -63,10 +80,8 @@ class HostingResource extends Resource
                         $set('databases_limit_count', $product->databases_limit);
                     }),
                 Forms\Components\TextInput::make('plan')->label('Plan de hosting'),
-                Forms\Components\Select::make('status')->label('Estado')->options([
-                    'activo' => 'Activo', 'suspendido' => 'Suspendido',
-                    'vencido' => 'Vencido', 'cancelado' => 'Cancelado',
-                ])->default('activo')->required(),
+                Forms\Components\Select::make('status')->label('Estado')
+                    ->options(Status::options('hosting'))->default('activo')->required(),
                 Forms\Components\DatePicker::make('expires_at')->label('Vencimiento'),
             ]),
             Forms\Components\Section::make('Datos técnicos (DirectAdmin)')->columns(2)->schema([

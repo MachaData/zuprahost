@@ -7,7 +7,9 @@ use App\Filament\Resources\InvoiceResource\RelationManagers;
 use App\Models\Invoice;
 use App\Models\PaymentMethod;
 use App\Services\ApisPeruService;
+use App\Models\Service;
 use App\Services\PaymentManager;
+use App\Support\BillingSettings;
 use App\Filament\Concerns\AuthorizesWithPermissions;
 use App\Support\Status;
 use Filament\Forms;
@@ -58,28 +60,124 @@ class InvoiceResource extends Resource
         return 'warning';
     }
 
+    /**
+     * Campos de una línea de factura. Los comparten el alta de la factura y
+     * la pestaña de ítems, para que una línea se cargue igual en los dos
+     * sitios.
+     *
+     * @param  \Closure(Forms\Get): ?int  $clientId  cliente de la factura, para ofrecer solo sus servicios
+     */
+    public static function itemSchema(\Closure $clientId): array
+    {
+        return [
+            Forms\Components\Select::make('service_id')
+                ->label('Servicio que se cobra')
+                ->options(fn (Forms\Get $get) => ($id = $clientId($get))
+                    ? Service::where('client_id', $id)->where('status', '!=', 'cancelado')->orderBy('name')->pluck('name', 'id')
+                    : [])
+                ->searchable()
+                ->live()
+                // Elegir el servicio propone la línea completa: su precio
+                // real (con descuentos) y hasta cuándo quedaría renovado.
+                ->afterStateUpdated(function ($state, Forms\Set $set) {
+                    $service = Service::find($state);
+
+                    if (! $service) {
+                        return;
+                    }
+
+                    $set('description', $service->name);
+                    $set('unit_price', $service->effectivePrice());
+
+                    if ($service->isRecurring() && $service->ends_at) {
+                        $set('period_start', $service->ends_at->toDateString());
+                        $set('period_end', $service->nextPeriodEnd()->toDateString());
+                    }
+                })
+                ->helperText('Opcional. Deja vacío para un cobro suelto.')
+                ->columnSpan(2),
+            Forms\Components\TextInput::make('description')
+                ->label('Descripción')
+                ->required()
+                ->maxLength(255)
+                ->columnSpan(2),
+            Forms\Components\TextInput::make('quantity')
+                ->label('Cantidad')
+                ->numeric()->minValue(0.01)->default(1)->required(),
+            Forms\Components\TextInput::make('unit_price')
+                ->label('Precio unitario')
+                ->numeric()->minValue(0)->prefix('S/')->default(0)->required(),
+            Forms\Components\Hidden::make('period_start'),
+            Forms\Components\DatePicker::make('period_end')
+                ->label('Renueva el servicio hasta')
+                ->visible(fn (Forms\Get $get) => filled($get('service_id')))
+                ->helperText('Al cobrarse la factura, el servicio queda renovado hasta esta fecha. Déjalo vacío si este cobro no es una renovación.')
+                ->columnSpan(2),
+        ];
+    }
+
     public static function form(Form $form): Form
     {
         return $form->schema([
             Forms\Components\Section::make('Datos de la factura')->columns(2)->schema([
                 Forms\Components\Select::make('client_id')->label('Cliente')
-                    ->relationship('client', 'name')->searchable()->preload()->required(),
+                    ->relationship('client', 'name')->searchable()->preload()->required()
+                    ->live()
+                    // Cambiar de cliente una factura con cobros dejaría los
+                    // pagos apuntando a otro titular.
+                    ->disabled(fn (?Invoice $record) => (bool) $record?->payments()->exists()),
                 Forms\Components\TextInput::make('code')->label('Código')
                     ->default(fn () => Invoice::generateCode())
                     ->required()->unique(ignoreRecord: true),
-                Forms\Components\DatePicker::make('issued_at')->label('Fecha de emisión')->default(now()),
-                Forms\Components\DatePicker::make('due_at')->label('Fecha de vencimiento')->default(now()->addDays(7)),
+                Forms\Components\DatePicker::make('issued_at')->label('Fecha de emisión')->default(now())->required(),
+                Forms\Components\DatePicker::make('due_at')->label('Fecha de vencimiento')
+                    ->default(fn () => now()->addDays(BillingSettings::dueDays()))
+                    ->afterOrEqual('issued_at'),
                 Forms\Components\DatePicker::make('period_start')->label('Periodo facturado · desde')
-                    ->helperText('Tramo que cubre el cobro. Se emite antes de que empiece.')
+                    ->helperText('Tramo que cubre el cobro. Opcional.')
                     ->live(),
                 Forms\Components\DatePicker::make('period_end')->label('Periodo facturado · hasta')
                     ->afterOrEqual('period_start'),
-                Forms\Components\Select::make('status')->label('Estado')->options([
-                    'pendiente' => 'Pendiente', 'pagado' => 'Pagado', 'vencido' => 'Vencido',
-                    'anulado' => 'Anulado', 'parcial' => 'Parcial',
-                ])->default('pendiente')->required(),
-                Forms\Components\TextInput::make('payment_method')->label('Método de pago'),
             ]),
+
+            // Al crear, las líneas se cargan aquí mismo; después se editan en
+            // la pestaña "Ítems de la factura".
+            Forms\Components\Section::make('Qué se cobra')
+                ->description('El total sale de estas líneas. Podrás agregar o corregir líneas después.')
+                ->visibleOn('create')
+                ->schema([
+                    Forms\Components\Repeater::make('items')
+                        ->hiddenLabel()
+                        ->relationship('items')
+                        ->schema(static::itemSchema(fn (Forms\Get $get) => (int) $get('../../client_id') ?: null))
+                        ->columns(4)
+                        ->defaultItems(1)
+                        ->addActionLabel('Agregar línea')
+                        ->reorderable(false)
+                        ->itemLabel(fn (array $state) => $state['description'] ?? null),
+                ]),
+
+            // El estado y los importes no se teclean: salen de las líneas y
+            // de los cobros registrados. Así una factura nunca figura
+            // "pagada" sin un pago que lo respalde.
+            Forms\Components\Section::make('Importes y estado')
+                ->columns(['default' => 2, 'lg' => 6])
+                ->visibleOn('edit')
+                ->schema([
+                    Forms\Components\Placeholder::make('status_label')->label('Estado')
+                        ->content(fn (Invoice $record) => Status::label('invoice', $record->status)),
+                    Forms\Components\Placeholder::make('subtotal_label')->label('Subtotal')
+                        ->content(fn (Invoice $record) => 'S/ '.number_format((float) $record->subtotal, 2)),
+                    Forms\Components\Placeholder::make('tax_label')
+                        ->label(fn (Invoice $record) => $record->prices_include_tax ? 'IGV (incluido)' : 'IGV')
+                        ->content(fn (Invoice $record) => 'S/ '.number_format((float) $record->tax, 2)),
+                    Forms\Components\Placeholder::make('total_label')->label('Total')
+                        ->content(fn (Invoice $record) => 'S/ '.number_format((float) $record->total, 2)),
+                    Forms\Components\Placeholder::make('paid_label')->label('Cobrado')
+                        ->content(fn (Invoice $record) => 'S/ '.number_format($record->amountPaid(), 2)),
+                    Forms\Components\Placeholder::make('balance_label')->label('Saldo')
+                        ->content(fn (Invoice $record) => 'S/ '.number_format($record->balance(), 2)),
+                ]),
             // Datos con los que el cliente pidió su comprobante. Se muestran
             // como referencia y no se editan aquí: son los que él declaró.
             Forms\Components\Section::make('Factura solicitada por el cliente')
@@ -110,14 +208,8 @@ class InvoiceResource extends Resource
                     Forms\Components\TextInput::make('number')->label('Número'),
                     Forms\Components\Placeholder::make('sunat_status_label')
                         ->label('Estado SUNAT')
-                        ->content(fn (?Invoice $record) => $record?->sunat_status ?? 'no_enviado'),
+                        ->content(fn (?Invoice $record) => Status::label('sunat', $record?->sunat_status ?? 'no_enviado')),
                 ]),
-            Forms\Components\Section::make('Totales')->columns(3)->schema([
-                Forms\Components\TextInput::make('subtotal')->label('Subtotal')->numeric()->prefix('S/')->default(0)
-                    ->helperText('Se recalcula automáticamente desde los ítems.'),
-                Forms\Components\TextInput::make('tax')->label('IGV (18%)')->numeric()->prefix('S/')->default(0),
-                Forms\Components\TextInput::make('total')->label('Total')->numeric()->prefix('S/')->default(0),
-            ]),
             // Para el comprobante que se emite fuera del sistema (el PDF del
             // contador, un recibo escaneado). El cliente lo descarga desde su
             // portal en lugar del recibo que genera zupraHost.
@@ -174,10 +266,7 @@ class InvoiceResource extends Resource
                     ->placeholder('—'),
             ])
             ->filters([
-                Tables\Filters\SelectFilter::make('status')->label('Estado')->options([
-                    'pendiente' => 'Pendiente', 'pagado' => 'Pagado', 'vencido' => 'Vencido',
-                    'anulado' => 'Anulado', 'parcial' => 'Parcial',
-                ]),
+                Tables\Filters\SelectFilter::make('status')->label('Estado')->options(Status::options('invoice')),
                 Tables\Filters\Filter::make('con_saldo')->label('Solo con saldo pendiente')
                     ->query(fn ($query) => $query->outstanding()),
                 Tables\Filters\Filter::make('vencidas')->label('Solo vencidas')
@@ -218,7 +307,7 @@ class InvoiceResource extends Resource
                     ->action(function (Invoice $r, array $data) {
                         app(PaymentManager::class)->register($r, $data);
                         Notification::make()->title('Cobro registrado')
-                            ->body('La factura quedó en estado "'.$r->refresh()->status.'".')
+                            ->body('La factura quedó como «'.Status::label('invoice', $r->refresh()->status).'».')
                             ->success()->send();
                     }),
                 Tables\Actions\Action::make('anular')
@@ -227,9 +316,23 @@ class InvoiceResource extends Resource
                     ->color('danger')
                     ->visible(fn (Invoice $r) => $r->status !== 'anulado' && auth()->user()?->can('update invoice'))
                     ->requiresConfirmation()
+                    ->modalDescription('Deja de contar como deuda. Si ya había renovado un servicio, el vencimiento vuelve a donde estaba.')
                     ->action(function (Invoice $r) {
                         $r->update(['status' => 'anulado']);
-                        $r->client->syncDebtorStatus();
+                        $r->client?->syncDebtorStatus();
+                    }),
+                // Anular no es definitivo: al reabrir, el estado se vuelve a
+                // calcular con los cobros que la factura ya tenía.
+                Tables\Actions\Action::make('reabrir')
+                    ->label('Reabrir')
+                    ->icon('heroicon-m-arrow-uturn-left')
+                    ->color('gray')
+                    ->visible(fn (Invoice $r) => $r->status === 'anulado' && auth()->user()?->can('update invoice'))
+                    ->requiresConfirmation()
+                    ->action(function (Invoice $r) {
+                        $r->update(['status' => 'pendiente']);
+                        app(PaymentManager::class)->syncInvoiceStatus($r->refresh());
+                        $r->client?->syncDebtorStatus();
                     }),
                 Tables\Actions\Action::make('enviar_sunat')
                     ->label('Emitir SUNAT')

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\InvoiceResource\RelationManagers;
 
+use App\Filament\Resources\InvoiceResource;
 use App\Models\Invoice;
 use Filament\Forms;
 use Filament\Forms\Form;
@@ -17,28 +18,9 @@ class ItemsRelationManager extends RelationManager
 
     public function form(Form $form): Form
     {
-        return $form->schema([
-            Forms\Components\Select::make('service_id')
-                ->label('Servicio (opcional)')
-                ->relationship('service', 'name')
-                ->searchable()
-                ->preload(),
-            Forms\Components\TextInput::make('description')
-                ->label('Descripción')
-                ->required()
-                ->columnSpanFull(),
-            Forms\Components\TextInput::make('quantity')
-                ->label('Cantidad')
-                ->numeric()
-                ->default(1)
-                ->required(),
-            Forms\Components\TextInput::make('unit_price')
-                ->label('Precio unitario')
-                ->numeric()
-                ->prefix('S/')
-                ->default(0)
-                ->required(),
-        ]);
+        return $form
+            ->columns(4)
+            ->schema(InvoiceResource::itemSchema(fn () => $this->getOwnerRecord()->client_id));
     }
 
     public function table(Table $table): Table
@@ -46,7 +28,10 @@ class ItemsRelationManager extends RelationManager
         return $table
             ->recordTitleAttribute('description')
             ->columns([
-                Tables\Columns\TextColumn::make('description')->label('Descripción')->wrap(),
+                Tables\Columns\TextColumn::make('description')->label('Descripción')->wrap()
+                    ->description(fn ($record) => $record->period_end && ($record->service_id || $record->domain_id)
+                        ? 'Renueva hasta el '.$record->period_end->format('d/m/Y')
+                        : null),
                 Tables\Columns\TextColumn::make('quantity')->label('Cant.'),
                 Tables\Columns\TextColumn::make('unit_price')->label('P. unit.')->money('PEN'),
                 Tables\Columns\TextColumn::make('total')->label('Total')->money('PEN'),

@@ -161,18 +161,18 @@ class AdminFlowTest extends TestCase
                 'due_at' => now()->addDays(7)->toDateString(),
                 'period_start' => '2026-09-01',
                 'period_end' => '2026-09-30',
-                'status' => 'pendiente',
+                // El total sale de las líneas, no se teclea.
+                'items' => [
+                    ['description' => 'Hosting septiembre', 'quantity' => 1, 'unit_price' => 180],
+                ],
             ])
             ->call('create')
             ->assertHasNoFormErrors();
 
         $invoice = Invoice::where('code', 'INV-2026-09001')->firstOrFail();
         $this->assertSame('Septiembre 2026', $invoice->periodLabel());
-
-        // El total sale de los ítems, no se teclea.
-        $invoice->items()->create(['description' => 'Hosting septiembre', 'quantity' => 1, 'unit_price' => 180]);
-        $invoice->recalculateTotals();
-        $this->assertSame(212.40, (float) $invoice->refresh()->total);
+        $this->assertSame('pendiente', $invoice->status);
+        $this->assertSame(212.40, (float) $invoice->total);
 
         // Registrar el cobro la deja pagada y deja rastro en pagos.
         Livewire::test(InvoiceResource\Pages\ListInvoices::class)
