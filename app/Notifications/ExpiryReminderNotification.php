@@ -2,67 +2,71 @@
 
 namespace App\Notifications;
 
-use App\Notifications\Channels\WhatsAppChannel;
-use Illuminate\Bus\Queueable;
-use Illuminate\Notifications\Messages\MailMessage;
-use Illuminate\Notifications\Notification;
-
 /**
- * Aviso genérico de vencimiento usado para servicios, dominios y facturas.
+ * Aviso de vencimiento de un servicio, un dominio o una factura.
  */
-class ExpiryReminderNotification extends Notification
+class ExpiryReminderNotification extends ClientNotification
 {
-    use Queueable;
-
     /**
      * @param  string  $kind  servicio|dominio|factura
+     * @param  int  $daysOffset  Días que faltan; negativo si ya venció.
      */
     public function __construct(
         public string $kind,
         public string $name,
         public ?string $date,
         public int $daysOffset,
+        public ?string $path = null,
+        public ?string $note = null,
     ) {}
 
-    public function via(object $notifiable): array
+    public function title(): string
     {
-        $channels = ['mail', 'database'];
-
-        if (config('whatsapp.enabled')) {
-            $channels[] = WhatsAppChannel::class;
-        }
-
-        return $channels;
+        return match (true) {
+            $this->daysOffset < 0 => ucfirst($this->kind).($this->kind === 'factura' ? ' vencida' : ' vencido'),
+            $this->daysOffset === 0 => ucfirst($this->kind).' vence hoy',
+            default => 'Recordatorio de vencimiento',
+        };
     }
 
-    public function toWhatsApp(object $notifiable): string
+    public function message(): string
     {
-        $when = $this->daysOffset > 0
-            ? "vence en {$this->daysOffset} días"
-            : ($this->daysOffset === 0 ? 'vence hoy' : 'venció hace '.abs($this->daysOffset).' días');
+        $when = match (true) {
+            $this->daysOffset > 1 => "vence en {$this->daysOffset} días",
+            $this->daysOffset === 1 => 'vence mañana',
+            $this->daysOffset === 0 => 'vence hoy',
+            $this->daysOffset === -1 => 'venció ayer',
+            default => 'venció hace '.abs($this->daysOffset).' días',
+        };
 
-        return "🔔 Recordatorio: tu {$this->kind} \"{$this->name}\" {$when}"
-            .($this->date ? " ({$this->date})" : '').'. Ingresa a tu panel para renovar.';
+        return trim(sprintf(
+            'Tu %s «%s» %s%s. %s',
+            $this->kind,
+            $this->name,
+            $when,
+            $this->date ? " ({$this->date})" : '',
+            $this->note ?? '',
+        ));
     }
 
-    public function toMail(object $notifiable): MailMessage
+    public function actionPath(): ?string
     {
-        $when = $this->daysOffset > 0
-            ? "vence en {$this->daysOffset} días"
-            : ($this->daysOffset === 0 ? 'vence hoy' : 'venció hace '.abs($this->daysOffset).' días');
+        return $this->path ?? '/panel/renovaciones';
+    }
 
-        return (new MailMessage)
-            ->subject('Recordatorio de vencimiento')
-            ->line(ucfirst($this->kind).' "'.$this->name.'" '.$when.'.')
-            ->when($this->date, fn ($m) => $m->line('Fecha: '.$this->date))
-            ->line('Ingresa a tu panel para renovar.');
+    public function actionLabel(): string
+    {
+        return $this->kind === 'factura' ? 'Pagar ahora' : 'Ver qué vence';
+    }
+
+    public function tone(): string
+    {
+        return $this->daysOffset <= 0 ? 'danger' : 'warning';
     }
 
     public function toArray(object $notifiable): array
     {
-        return [
-            'title' => 'Recordatorio de vencimiento',
-            'message' => ucfirst($this->kind).' "'.$this->name.'" vence el '.$this->date.'.',
+        return parent::toArray($notifiable) + [
             'kind' => $this->kind,
             'days_offset' => $this->daysOffset,
         ];

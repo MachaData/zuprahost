@@ -77,6 +77,22 @@ php artisan config:cache
 php artisan route:cache
 php artisan view:cache
 
+# Programador de tareas. Sin esto no se emite ninguna factura de renovación,
+# no sale ningún recordatorio y los estados no avanzan (una factura no pasa a
+# vencida, un servicio no caduca): todo eso lo hace `schedule:run` una vez por
+# minuto. Va en un bucle y no como `schedule:work` para que un fallo puntual
+# no deje el programador muerto hasta el siguiente despliegue.
+# Se apaga con RUN_SCHEDULER=false si las tareas corren en otro servicio.
+if [ "${RUN_SCHEDULER:-true}" = "true" ]; then
+    echo "==> Arrancando el programador de tareas"
+    (
+        while true; do
+            php artisan schedule:run --no-interaction 2>&1 | sed 's/^/[programador] /' || true
+            sleep 60
+        done
+    ) &
+fi
+
 # FrankenPHP toma la dirección de SERVER_NAME; si quedara el valor del build
 # escucharía en un puerto que Railway no está observando.
 export SERVER_NAME=":${PORT}"

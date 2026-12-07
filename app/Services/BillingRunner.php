@@ -7,6 +7,7 @@ use App\Models\Domain;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\Service;
+use App\Notifications\InvoiceIssuedNotification;
 use App\Support\BillingCycle;
 use App\Support\BillingSettings;
 use Illuminate\Support\Carbon;
@@ -165,7 +166,7 @@ class BillingRunner
 
             $invoice->recalculateTotals();
 
-            return $invoice->refresh();
+            return $this->announce($invoice->refresh());
         });
     }
 
@@ -185,7 +186,7 @@ class BillingRunner
             $invoice->items()->create($line);
             $invoice->recalculateTotals();
 
-            return $invoice->refresh();
+            return $this->announce($invoice->refresh());
         });
     }
 
@@ -265,6 +266,16 @@ class BillingRunner
             'period_start' => $start,
             'period_end' => $end,
         ];
+    }
+
+    /**
+     * Le avisa al cliente que tiene una factura nueva.
+     */
+    protected function announce(Invoice $invoice): Invoice
+    {
+        $invoice->client?->sendNotification(new InvoiceIssuedNotification($invoice));
+
+        return $invoice;
     }
 
     protected function openInvoice(Client $client, mixed $periodStart, mixed $periodEnd): Invoice

@@ -3,49 +3,34 @@
 namespace App\Notifications;
 
 use App\Models\Service;
-use App\Notifications\Channels\WhatsAppChannel;
-use Illuminate\Bus\Queueable;
-use Illuminate\Notifications\Messages\MailMessage;
-use Illuminate\Notifications\Notification;
 
-class ServiceRenewedNotification extends Notification
+class ServiceRenewedNotification extends ClientNotification
 {
-    use Queueable;
-
     public function __construct(public Service $service) {}
 
-    public function via(object $notifiable): array
+    public function title(): string
     {
-        $channels = ['mail', 'database'];
-
-        if (config('whatsapp.enabled')) {
-            $channels[] = WhatsAppChannel::class;
-        }
-
-        return $channels;
+        return 'Servicio renovado';
     }
 
-    public function toWhatsApp(object $notifiable): string
+    public function message(): string
     {
-        return '🔄 Tu servicio "'.$this->service->name.'" fue renovado hasta '
-            .optional($this->service->ends_at)->format('d/m/Y').'.';
+        return 'Tu servicio «'.$this->service->name.'» quedó renovado hasta el '
+            .$this->service->ends_at?->format('d/m/Y').'.';
     }
 
-    public function toMail(object $notifiable): MailMessage
+    public function actionPath(): ?string
     {
-        return (new MailMessage)
-            ->subject('Servicio renovado')
-            ->greeting('Hola '.$this->service->client->name)
-            ->line('Tu servicio "'.$this->service->name.'" fue renovado.')
-            ->line('Nuevo vencimiento: '.optional($this->service->ends_at)->format('d/m/Y'));
+        return '/panel/servicios/'.$this->service->id;
+    }
+
+    public function tone(): string
+    {
+        return 'success';
     }
 
     public function toArray(object $notifiable): array
     {
-        return [
-            'title' => 'Servicio renovado',
-            'message' => 'El servicio "'.$this->service->name.'" fue renovado hasta '.optional($this->service->ends_at)->format('d/m/Y').'.',
-            'service_id' => $this->service->id,
-        ];
+        return parent::toArray($notifiable) + ['service_id' => $this->service->id];
     }
 }

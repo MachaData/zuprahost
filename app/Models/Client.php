@@ -7,6 +7,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Notifications\Notification;
+use Illuminate\Support\Facades\Notification as NotificationFacade;
+use Throwable;
 
 class Client extends Model
 {
@@ -67,6 +70,36 @@ class Client extends Model
     public function licenses(): HasMany
     {
         return $this->hasMany(License::class);
+    }
+
+    /**
+     * Le avisa algo al cliente por los canales configurados.
+     *
+     * Con acceso al portal va a su cuenta (correo, campana y WhatsApp). Sin
+     * acceso igual recibe el correo en su dirección principal: antes un
+     * cliente sin usuario no se enteraba de ningún vencimiento.
+     *
+     * Un fallo del servidor de correo no debe tumbar la operación que
+     * disparó el aviso (aprobar un pago, renovar un servicio): se registra y
+     * se sigue.
+     */
+    public function sendNotification(Notification $notification): void
+    {
+        try {
+            if ($this->user) {
+                $this->user->notify($notification);
+
+                return;
+            }
+
+            if (filled($this->email)) {
+                NotificationFacade::route('mail', $this->email)
+                    ->route('whatsapp', $this->whatsapp)
+                    ->notify($notification);
+            }
+        } catch (Throwable $e) {
+            report($e);
+        }
     }
 
     /**

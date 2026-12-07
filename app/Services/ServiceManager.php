@@ -191,7 +191,7 @@ class ServiceManager
         // el servicio activo y su hosting vencido.
         $service->hosting?->update(['expires_at' => $newEnd, 'status' => 'activo']);
 
-        $service->client?->user?->notify(new ServiceRenewedNotification($service));
+        $service->client?->sendNotification(new ServiceRenewedNotification($service));
 
         return $renewal;
     }

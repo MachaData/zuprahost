@@ -3,48 +3,39 @@
 namespace App\Notifications;
 
 use App\Models\Payment;
-use App\Notifications\Channels\WhatsAppChannel;
-use Illuminate\Bus\Queueable;
-use Illuminate\Notifications\Messages\MailMessage;
-use Illuminate\Notifications\Notification;
 
-class PaymentApprovedNotification extends Notification
+class PaymentApprovedNotification extends ClientNotification
 {
-    use Queueable;
-
     public function __construct(public Payment $payment) {}
 
-    public function via(object $notifiable): array
+    public function title(): string
     {
-        $channels = ['mail', 'database'];
-
-        if (config('whatsapp.enabled')) {
-            $channels[] = WhatsAppChannel::class;
-        }
-
-        return $channels;
+        return 'Pago aprobado';
     }
 
-    public function toWhatsApp(object $notifiable): string
+    public function message(): string
     {
-        return '✅ Tu pago por S/ '.number_format((float) $this->payment->amount, 2).' fue aprobado. ¡Gracias!';
+        return 'Validamos tu pago por S/ '.number_format((float) $this->payment->amount, 2)
+            .($this->payment->invoice ? ' de la factura '.$this->payment->invoice->code : '').'. ¡Gracias!';
     }
 
-    public function toMail(object $notifiable): MailMessage
+    public function actionPath(): ?string
     {
-        return (new MailMessage)
-            ->subject('Pago aprobado')
-            ->greeting('Hola '.$this->payment->client->name)
-            ->line('Tu pago por S/ '.number_format((float) $this->payment->amount, 2).' ha sido aprobado.')
-            ->line('Gracias por tu confianza.');
+        return $this->payment->invoice_id ? '/panel/pagos/'.$this->payment->invoice_id : '/panel/pagos';
+    }
+
+    public function actionLabel(): string
+    {
+        return 'Ver mi comprobante';
+    }
+
+    public function tone(): string
+    {
+        return 'success';
     }
 
     public function toArray(object $notifiable): array
     {
-        return [
-            'title' => 'Pago aprobado',
-            'message' => 'Tu pago por S/ '.number_format((float) $this->payment->amount, 2).' fue aprobado.',
-            'payment_id' => $this->payment->id,
-        ];
+        return parent::toArray($notifiable) + ['payment_id' => $this->payment->id];
     }
 }

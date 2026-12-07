@@ -3,24 +3,35 @@
 namespace App\Console\Commands;
 
 use App\Services\BillingRunner;
+use App\Support\BillingSettings;
 use Illuminate\Console\Command;
 
 class GeneratePeriodInvoices extends Command
 {
     protected $signature = 'app:generate-period-invoices
-                            {--days= : Días de anticipación (por defecto 15)}
-                            {--dry-run : Muestra qué se facturaría sin crear nada}';
+                            {--days= : Días de anticipación (por defecto, los de Configuración)}
+                            {--dry-run : Muestra qué se facturaría sin crear nada}
+                            {--force : Emite aunque la facturación automática esté apagada}';
 
     protected $description = 'Emite las facturas de renovación de los servicios que vencen pronto.';
 
     public function handle(BillingRunner $billing): int
     {
-        $days = (int) ($this->option('days') ?: BillingRunner::LEAD_DAYS);
-        $upTo = now()->addDays($days);
+        // Apagada en Configuración, la tarea programada no emite nada: las
+        // facturas se generan a mano desde Facturas o desde cada servicio.
+        if (! BillingSettings::autoInvoice() && ! $this->option('force') && ! $this->option('dry-run')) {
+            $this->info('La facturación automática está desactivada en Configuración. Usa --force para emitir igual.');
+
+            return self::SUCCESS;
+        }
+
+        $days = (int) ($this->option('days') ?: BillingSettings::leadDays());
+        $upTo = today()->addDays($days);
 
         $services = $billing->dueServices($upTo);
+        $domains = $billing->dueDomains($upTo);
 
-        if ($services->isEmpty()) {
+        if ($services->isEmpty() && $domains->isEmpty()) {
             $this->info("No hay servicios por facturar en los próximos {$days} días.");
 
             return self::SUCCESS;
@@ -32,8 +43,13 @@ class GeneratePeriodInvoices extends Command
                 $service->client?->name,
                 $service->name,
                 $billing->periodStart($service)->format('d/m/Y').' – '.$billing->periodEnd($service)->format('d/m/Y'),
-                'S/ '.number_format((float) $service->price, 2),
-            ]),
+                'S/ '.number_format($service->effectivePrice($billing->periodStart($service)), 2),
+            ])->concat($domains->map(fn ($domain) => [
+                $domain->client?->name,
+                'Dominio '.$domain->name,
+                $billing->domainPeriodStart($domain)->format('d/m/Y').' – '.$billing->domainPeriodEnd($domain)->format('d/m/Y'),
+                'S/ '.number_format((float) $domain->renewal_price, 2),
+            ])),
         );
 
         if ($this->option('dry-run')) {

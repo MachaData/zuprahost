@@ -3,50 +3,40 @@
 namespace App\Notifications;
 
 use App\Models\Payment;
-use App\Notifications\Channels\WhatsAppChannel;
-use Illuminate\Bus\Queueable;
-use Illuminate\Notifications\Messages\MailMessage;
-use Illuminate\Notifications\Notification;
 
-class PaymentRejectedNotification extends Notification
+class PaymentRejectedNotification extends ClientNotification
 {
-    use Queueable;
-
     public function __construct(public Payment $payment) {}
 
-    public function via(object $notifiable): array
+    public function title(): string
     {
-        $channels = ['mail', 'database'];
-
-        if (config('whatsapp.enabled')) {
-            $channels[] = WhatsAppChannel::class;
-        }
-
-        return $channels;
+        return 'No pudimos validar tu pago';
     }
 
-    public function toWhatsApp(object $notifiable): string
+    public function message(): string
     {
-        return '⚠️ Tu pago por S/ '.number_format((float) $this->payment->amount, 2).' fue rechazado.'
-            .($this->payment->admin_note ? ' Motivo: '.$this->payment->admin_note : '');
+        return 'El comprobante por S/ '.number_format((float) $this->payment->amount, 2).' fue rechazado.'
+            .($this->payment->admin_note ? ' Motivo: '.$this->payment->admin_note.'.' : '')
+            .' Revísalo y vuelve a enviarlo.';
     }
 
-    public function toMail(object $notifiable): MailMessage
+    public function actionPath(): ?string
     {
-        return (new MailMessage)
-            ->subject('Pago rechazado')
-            ->greeting('Hola '.$this->payment->client->name)
-            ->line('Tu pago por S/ '.number_format((float) $this->payment->amount, 2).' fue rechazado.')
-            ->when($this->payment->admin_note, fn ($m) => $m->line('Motivo: '.$this->payment->admin_note))
-            ->line('Por favor verifica los datos y vuelve a intentarlo.');
+        return $this->payment->invoice_id ? '/panel/pagos/'.$this->payment->invoice_id : '/panel/pagos';
+    }
+
+    public function actionLabel(): string
+    {
+        return 'Enviar otro comprobante';
+    }
+
+    public function tone(): string
+    {
+        return 'danger';
     }
 
     public function toArray(object $notifiable): array
     {
-        return [
-            'title' => 'Pago rechazado',
-            'message' => 'Tu pago fue rechazado. '.($this->payment->admin_note ?? ''),
-            'payment_id' => $this->payment->id,
-        ];
+        return parent::toArray($notifiable) + ['payment_id' => $this->payment->id];
     }
 }

@@ -28,7 +28,9 @@ class BillingSettings
         'reminders_days_after' => '3,7',
         'reminders_channel_mail' => '1',
         'reminders_channel_panel' => '1',
-        'reminders_channel_whatsapp' => '0',
+        'reminders_channel_whatsapp' => '1',
+        'reminders_time' => '08:00',
+        'billing_time' => '07:30',
     ];
 
     /** Días de anticipación con que se emite la factura de renovación. */
@@ -126,6 +128,46 @@ class BillingSettings
             'database' => static::flag('reminders_channel_panel'),
             'whatsapp' => static::flag('reminders_channel_whatsapp') && (bool) config('whatsapp.enabled'),
         ]));
+    }
+
+    /**
+     * Canales en palabras, para el registro de avisos enviados. La campana
+     * del portal solo existe para quien tiene acceso.
+     *
+     * @return array<int, string>
+     */
+    public static function channelLabels(bool $hasPortalAccess = true): array
+    {
+        $labels = ['mail' => 'correo', 'database' => 'portal', 'whatsapp' => 'WhatsApp'];
+
+        return collect(static::channels())
+            ->reject(fn (string $channel) => $channel === 'database' && ! $hasPortalAccess)
+            ->map(fn (string $channel) => $labels[$channel])
+            ->values()
+            ->all();
+    }
+
+    /** Hora del día (HH:MM) en que salen los recordatorios. */
+    public static function remindersTime(): string
+    {
+        return static::time('reminders_time', env('REMINDERS_TIME'));
+    }
+
+    /** Hora del día en que se emiten las facturas de renovación. */
+    public static function billingTime(): string
+    {
+        return static::time('billing_time', env('BILLING_TIME'));
+    }
+
+    protected static function time(string $key, ?string $fallback): string
+    {
+        foreach ([static::value($key), $fallback, self::DEFAULTS[$key]] as $candidate) {
+            if (is_string($candidate) && preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $candidate)) {
+                return $candidate;
+            }
+        }
+
+        return self::DEFAULTS[$key];
     }
 
     /**

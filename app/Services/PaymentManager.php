@@ -18,7 +18,7 @@ class PaymentManager
     {
         $payment->update(['status' => 'aprobado']);
 
-        $payment->client->user?->notify(new PaymentApprovedNotification($payment));
+        $payment->client?->sendNotification(new PaymentApprovedNotification($payment));
     }
 
     /**
@@ -32,7 +32,7 @@ class PaymentManager
             'admin_note' => $reason ?? $payment->admin_note,
         ]);
 
-        $payment->client->user?->notify(new PaymentRejectedNotification($payment));
+        $payment->client?->sendNotification(new PaymentRejectedNotification($payment));
     }
 
     /**

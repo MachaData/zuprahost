@@ -5,31 +5,49 @@ namespace App\Console\Commands;
 use App\Models\Client;
 use App\Models\Domain;
 use App\Models\Invoice;
+use App\Models\ReminderLog;
 use App\Models\Service;
 use App\Notifications\ExpiryReminderNotification;
+use App\Support\BillingSettings;
 use Illuminate\Console\Command;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\QueryException;
 
+/**
+ * Tarea diaria: pone al día los estados (facturas vencidas, servicios y
+ * dominios caducados, clientes deudores) y envía los avisos de vencimiento.
+ *
+ * Cuándo se avisa y por dónde se decide en Configuración → Cobranza y avisos.
+ */
 class ProcessBillingReminders extends Command
 {
-    protected $signature = 'app:process-billing-reminders';
+    protected $signature = 'app:process-billing-reminders
+                            {--dry-run : Muestra qué avisos saldrían sin enviar nada}';
 
     protected $description = 'Marca vencimientos y envía recordatorios de servicios, dominios y facturas.';
 
-    /**
-     * Días antes del vencimiento en los que se notifica:
-     * 10 días antes, 3 días antes y el mismo día.
-     */
-    protected array $offsets = [10, 3, 0];
+    protected int $sent = 0;
 
     public function handle(): int
     {
-        $this->markOverdueInvoices();
-        $this->markExpiredServices();
-        $this->markDomainStatuses();
-        $this->syncDebtors();
+        if (! $this->option('dry-run')) {
+            $this->markOverdueInvoices();
+            $this->markExpiredServices();
+            $this->markDomainStatuses();
+            $this->syncDebtors();
+        }
+
+        if (! BillingSettings::remindersEnabled()) {
+            $this->info('Estados actualizados. Los recordatorios están desactivados en Configuración.');
+
+            return self::SUCCESS;
+        }
+
         $this->sendReminders();
 
-        $this->info('Recordatorios y vencimientos procesados.');
+        $this->info($this->option('dry-run')
+            ? "Simulación: saldrían {$this->sent} avisos."
+            : "Estados actualizados y {$this->sent} avisos enviados.");
 
         return self::SUCCESS;
     }
@@ -50,7 +68,7 @@ class ProcessBillingReminders extends Command
 
     protected function markDomainStatuses(): void
     {
-        Domain::where('status', 'activo')
+        Domain::whereIn('status', ['activo', 'por_vencer'])
             ->whereDate('expires_at', '<', today())
             ->update(['status' => 'vencido']);
 
@@ -58,6 +76,12 @@ class ProcessBillingReminders extends Command
             ->whereDate('expires_at', '>=', today())
             ->whereDate('expires_at', '<=', today()->addDays(30))
             ->update(['status' => 'por_vencer']);
+
+        // Un dominio renovado vuelve a "activo": antes se quedaba para siempre
+        // en "por vencer" aunque le faltara un año.
+        Domain::where('status', 'por_vencer')
+            ->whereDate('expires_at', '>', today()->addDays(30))
+            ->update(['status' => 'activo']);
     }
 
     /**
@@ -72,24 +96,97 @@ class ProcessBillingReminders extends Command
 
     protected function sendReminders(): void
     {
-        foreach ($this->offsets as $offset) {
+        foreach (BillingSettings::offsets() as $offset) {
             $target = today()->addDays($offset);
 
-            Service::with('client.user')->whereDate('ends_at', $target)->get()
-                ->each(fn (Service $s) => $s->client->user?->notify(
-                    new ExpiryReminderNotification('servicio', $s->name, $s->ends_at?->format('d/m/Y'), $offset)
+            // Solo lo que sigue vivo: avisar del vencimiento de un servicio
+            // cancelado o que aún no se entregó solo confunde.
+            Service::with('client.user')
+                ->whereIn('status', ['activo', 'vencido', 'suspendido'])
+                ->whereDate('ends_at', $target)
+                ->get()
+                ->each(fn (Service $service) => $this->remind(
+                    $service, 'servicio', $service->name, $service->ends_at, $offset,
+                    '/panel/servicios/'.$service->id,
+                    $service->auto_renew ? null : 'Pídenos la renovación desde tu panel.',
                 ));
 
-            Domain::with('client.user')->whereDate('expires_at', $target)->get()
-                ->each(fn (Domain $d) => $d->client->user?->notify(
-                    new ExpiryReminderNotification('dominio', $d->name, $d->expires_at?->format('d/m/Y'), $offset)
+            Domain::with('client.user')
+                ->whereIn('status', ['activo', 'por_vencer', 'vencido'])
+                ->whereDate('expires_at', $target)
+                ->get()
+                ->each(fn (Domain $domain) => $this->remind(
+                    $domain, 'dominio', $domain->name, $domain->expires_at, $offset,
+                    '/panel/dominios',
+                    // El que renueva el cliente por su cuenta no se le cobra:
+                    // se le recuerda que lo haga con su proveedor.
+                    $domain->renewal_managed ? null : 'Lo renuevas tú con tu proveedor'.($domain->provider ? " ({$domain->provider})" : '').'.',
                 ));
 
-            Invoice::with('client.user')->whereIn('status', ['pendiente', 'parcial', 'vencido'])
-                ->whereDate('due_at', $target)->get()
-                ->each(fn (Invoice $i) => $i->client->user?->notify(
-                    new ExpiryReminderNotification('factura', $i->code, $i->due_at?->format('d/m/Y'), $offset)
+            Invoice::with('client.user')
+                ->outstanding()
+                ->whereDate('due_at', $target)
+                ->get()
+                ->filter(fn (Invoice $invoice) => $invoice->balance() > 0)
+                ->each(fn (Invoice $invoice) => $this->remind(
+                    $invoice, 'factura', $invoice->code, $invoice->due_at, $offset,
+                    '/panel/pagos/'.$invoice->id,
+                    'Saldo: S/ '.number_format($invoice->balance(), 2).'.',
                 ));
         }
+    }
+
+    /**
+     * Envía un aviso una sola vez por concepto, vencimiento y momento.
+     */
+    protected function remind(Model $subject, string $kind, string $name, $dueDate, int $offset, string $path, ?string $note): void
+    {
+        $client = $subject->client;
+
+        if (! $client || ! $dueDate) {
+            return;
+        }
+
+        $already = ReminderLog::query()
+            ->where('subject_type', $subject->getMorphClass())
+            ->where('subject_id', $subject->getKey())
+            ->whereDate('due_date', $dueDate)
+            ->where('offset_days', $offset)
+            ->exists();
+
+        if ($already) {
+            return;
+        }
+
+        $this->sent++;
+
+        if ($this->option('dry-run')) {
+            $this->line(sprintf('  %s · %s «%s» · %s', $client->name, $kind, $name, $dueDate->format('d/m/Y')));
+
+            return;
+        }
+
+        try {
+            ReminderLog::create([
+                'client_id' => $client->id,
+                'subject_type' => $subject->getMorphClass(),
+                'subject_id' => $subject->getKey(),
+                'kind' => $kind,
+                'subject_name' => $name,
+                'offset_days' => $offset,
+                'due_date' => $dueDate,
+                'channels' => implode(', ', BillingSettings::channelLabels($client->user !== null)),
+                'recipient' => $client->user?->email ?? $client->email,
+            ]);
+        } catch (QueryException) {
+            // Otra ejecución simultánea ya lo registró: ese aviso ya salió.
+            $this->sent--;
+
+            return;
+        }
+
+        $client->sendNotification(new ExpiryReminderNotification(
+            $kind, $name, $dueDate->format('d/m/Y'), $offset, $path, $note,
+        ));
     }
 }
