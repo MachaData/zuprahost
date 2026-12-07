@@ -194,6 +194,70 @@
             placeholder:text-muted focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100;
     }
 
+    .zp-input:disabled,
+    .zp-input[readonly] {
+        @apply cursor-not-allowed bg-slate-50 text-muted;
+    }
+
+    textarea.zp-input {
+        @apply min-h-28 leading-relaxed;
+    }
+
+    /* Ayuda bajo un campo y error de validación */
+    .zp-help {
+        @apply mt-1.5 text-xs text-muted;
+    }
+
+    .zp-error {
+        @apply mt-1.5 text-xs font-medium text-red-600;
+    }
+
+    /* Contador junto a un enlace de la barra lateral */
+    .zp-count {
+        @apply inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-bold leading-5;
+    }
+
+    /* Pestañas de una lista (por pagar / pagadas, abiertos / cerrados) */
+    .zp-tab {
+        @apply inline-flex items-center gap-2 rounded-xl border border-line bg-white px-4 py-2 text-sm font-semibold text-ink-soft transition hover:border-brand-300 hover:text-ink;
+    }
+
+    .zp-tab--active {
+        @apply border-brand-600 bg-brand-50 text-brand-700;
+    }
+
+    /* Menú del teléfono: se despliega bajo la barra superior */
+    .zp-mobile-menu {
+        @apply relative;
+    }
+
+    .zp-mobile-menu > summary::-webkit-details-marker {
+        display: none;
+    }
+
+    .zp-mobile-menu__panel {
+        @apply absolute left-0 top-12 z-30 w-[min(18rem,calc(100vw-2rem))] rounded-2xl border border-line bg-white p-3;
+        box-shadow: 0 24px 48px rgba(16, 35, 63, 0.18);
+    }
+
+    /* Mensaje de una conversación de soporte */
+    .zp-message {
+        @apply rounded-2xl border border-line bg-white px-5 py-4;
+    }
+
+    .zp-message--staff {
+        @apply border-brand-200 bg-brand-50/60;
+    }
+
+    /* Opción seleccionable (ciclo de facturación al contratar) */
+    .zp-choice {
+        @apply flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-line bg-white px-4 py-3 text-sm transition hover:border-brand-300;
+    }
+
+    .zp-choice:has(input:checked) {
+        @apply border-brand-600 bg-brand-50;
+    }
+
     /* Diálogo nativo <dialog>: mismo lenguaje que .ys-card */
     .zp-dialog {
         @apply w-[min(30rem,calc(100vw-2rem))] rounded-2xl border border-line bg-white p-0 text-ink;

@@ -10,6 +10,8 @@
 
 <x-portal-shell :client="$client" active="domains" title="Mis dominios">
     <div class="mx-auto max-w-6xl">
+        <x-portal-flash/>
+
         {{-- Encabezado --}}
         <div class="flex flex-wrap items-end justify-between gap-4">
             <div>
@@ -107,6 +109,14 @@
                             </div>
                         </div>
 
+                        {{-- Renovar desde aquí: solo los que gestionamos y vencen pronto --}}
+                        @if ($domain->renewal_managed && (float) $domain->renewal_price > 0 && $domain->expires_at?->lte(today()->addDays(60)))
+                            <form method="POST" action="{{ route('panel.domain.renew', $domain) }}" class="px-5 pb-5">
+                                @csrf
+                                <button type="submit" class="ys-btn ys-btn--primary w-full !py-2.5">Renovar ahora</button>
+                            </form>
+                        @endif
+
                         <p class="{{ $external ? 'bg-sky-600' : $band }} px-4 py-2 text-center text-[11px] font-bold uppercase tracking-wider text-white">
                             {{ $external ? 'Dominio externo' : $bandLabel }}
                         </p>
@@ -148,7 +158,7 @@
                                     <td @class(['text-red-600 font-medium' => $domain->expires_at?->isPast(), 'text-muted' => ! $domain->expires_at?->isPast()])>
                                         {{ $domain->expires_at?->format('d/m/Y') ?? '—' }}
                                     </td>
-                                    <td class="text-right"><x-status-badge :status="$domain->status"/></td>
+                                    <td class="text-right"><x-status-badge :status="$domain->status" group="domain"/></td>
                                 </tr>
                             @endforeach
                         </tbody>

@@ -8,6 +8,8 @@
 
 <x-portal-shell :client="$client" active="renewals" title="Centro de renovaciones">
     <div class="mx-auto max-w-6xl">
+        <x-portal-flash/>
+
         {{-- Encabezado --}}
         <div>
             <p class="ys-eyebrow">Centro de renovaciones</p>
@@ -119,7 +121,17 @@
                                         @endif
                                     </td>
                                     <td class="text-right">
-                                        <a href="{{ $item['url'] }}" class="ys-link">Ver detalle →</a>
+                                        <div class="flex flex-wrap items-center justify-end gap-3">
+                                            @if ($item['requested'])
+                                                <span class="zp-badge bg-brand-50 text-brand-700">Solicitud enviada</span>
+                                            @elseif ($item['renew'])
+                                                <form method="POST" action="{{ $item['renew'] }}">
+                                                    @csrf
+                                                    <button type="submit" class="ys-btn ys-btn--primary !px-3.5 !py-2 !text-xs">Renovar ahora</button>
+                                                </form>
+                                            @endif
+                                            <a href="{{ $item['url'] }}" class="ys-link">Ver detalle</a>
+                                        </div>
                                     </td>
                                 </tr>
                             @endforeach
@@ -128,8 +140,8 @@
                 </div>
 
                 <p class="border-t border-line bg-canvas px-6 py-4 text-xs text-muted">
-                    Los importes son referenciales. La renovación se cobra con la factura que emitimos antes del vencimiento;
-                    lo marcado como automático se renueva solo si tu cuenta está al día.
+                    «Renovar ahora» te lleva a la factura de ese periodo; el vencimiento se extiende cuando registramos tu pago.
+                    Lo marcado como automático se factura solo unos días antes de vencer.
                 </p>
             @endif
         </section>

@@ -16,10 +16,18 @@
         </a>
 
         @if (session('status'))
-            <div class="mb-6 flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-4">
+            <div class="mb-6 flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-4" role="status">
                 <svg class="mt-0.5 size-5 shrink-0 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                     stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg>
                 <p class="text-sm font-medium text-emerald-800">{{ session('status') }}</p>
+            </div>
+        @endif
+
+        {{-- Un comprobante en revisión: se dice arriba para que nadie pague dos veces --}}
+        @if ($pendingReview > 0 && $balance > 0)
+            <div class="mb-6 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">
+                <p class="font-semibold">Estamos validando tu comprobante</p>
+                <p class="mt-0.5">Ya recibimos S/ {{ number_format($pendingReview, 2) }} por revisar. No necesitas pagar otra vez; te avisamos en cuanto quede validado.</p>
             </div>
         @endif
 
@@ -55,7 +63,7 @@
                     <div class="flex justify-between gap-4">
                         <dt class="text-muted">Método de pago</dt>
                         <dd class="font-medium text-ink">
-                            {{ ucfirst($invoice->payments->firstWhere('status', 'aprobado')?->method ?? '—') }}
+                            {{ $methodNames[$invoice->payments->firstWhere('status', 'aprobado')?->method] ?? ucfirst($invoice->payments->firstWhere('status', 'aprobado')?->method ?? '—') }}
                         </dd>
                     </div>
                 </dl>
@@ -99,7 +107,7 @@
             {{-- Cabecera --}}
             <div class="flex flex-wrap items-start justify-between gap-4 border-b border-line px-7 py-6">
                 <div>
-                    <p class="ys-eyebrow">{{ ucfirst(str_replace('_', ' ', $invoice->document_type ?? 'comprobante')) }}</p>
+                    <p class="ys-eyebrow">{{ \App\Support\Status::label('document', $invoice->document_type ?? 'nota_venta') }}</p>
                     <h1 class="mt-1 text-2xl font-extrabold tracking-tight text-ink">{{ $invoice->code }}</h1>
                 </div>
                 <div class="text-right">
@@ -290,7 +298,7 @@
                                 @php [$badge, $label] = $paymentStatus[$payment->status] ?? ['bg-slate-100 text-slate-600', ucfirst($payment->status)]; @endphp
                                 <tr>
                                     <td class="text-muted">{{ $payment->paid_at?->format('d/m/Y') ?? '—' }}</td>
-                                    <td class="text-ink">{{ ucfirst($payment->method ?? '—') }}</td>
+                                    <td class="text-ink">{{ $methodNames[$payment->method] ?? ucfirst($payment->method ?? '—') }}</td>
                                     <td class="text-muted">{{ $payment->operation_code ?? '—' }}</td>
                                     <td class="zp-num text-right font-medium">S/ {{ number_format((float) $payment->amount, 2) }}</td>
                                     <td class="text-right">
@@ -318,16 +326,94 @@
                 </dl>
 
                 @if ($balance > 0 && $invoice->status !== 'anulado')
-                    <a href="{{ url('/client/invoices') }}" class="ys-btn ys-btn--primary">
-                        <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                            stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
-                        Subir comprobante
-                    </a>
+                    @if ($uploadMethods->isNotEmpty())
+                        <button type="button" class="ys-btn ys-btn--primary"
+                            onclick="document.getElementById('zp-payment-upload').showModal()">
+                            <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                                stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+                            Ya pagué: subir comprobante
+                        </button>
+                    @else
+                        <a href="{{ route('panel.tickets.create', ['asunto' => 'Pago de '.$invoice->code, 'categoria' => 'facturacion']) }}" class="ys-link">Coordinar el pago con soporte →</a>
+                    @endif
                 @else
                     <span class="zp-badge bg-emerald-50 text-emerald-700">Sin saldo pendiente</span>
                 @endif
             </div>
         </section>
+
+        {{-- Informar un pago: se hace aquí mismo, sin salir de la factura --}}
+        @if ($balance > 0 && $invoice->status !== 'anulado' && $uploadMethods->isNotEmpty())
+            @php $paymentErrors = session('open') === 'pago' || $errors->hasAny(['amount', 'method', 'paid_at', 'operation_code', 'receipt']); @endphp
+            <dialog id="zp-payment-upload" class="zp-dialog">
+                <form method="POST" action="{{ route('panel.payment.store', $invoice) }}" enctype="multipart/form-data" class="p-7">
+                    @csrf
+
+                    <h2 class="text-lg font-extrabold tracking-tight text-ink">Subir comprobante de pago</h2>
+                    <p class="mt-1 text-sm text-muted">
+                        Factura {{ $invoice->code }} · saldo S/ {{ number_format($balance, 2) }}. Lo validamos en menos de 24 horas.
+                    </p>
+
+                    @if ($paymentErrors && $errors->any())
+                        <div class="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3" role="alert">
+                            <ul class="space-y-1 text-sm text-red-700">
+                                @foreach ($errors->all() as $error)
+                                    <li>{{ $error }}</li>
+                                @endforeach
+                            </ul>
+                        </div>
+                    @endif
+
+                    <div class="mt-5 space-y-4">
+                        <div class="grid gap-4 sm:grid-cols-2">
+                            <div>
+                                <label for="zp-pay-amount" class="zp-label">Monto pagado</label>
+                                <input id="zp-pay-amount" name="amount" type="number" step="0.01" min="0.01" class="zp-input" required
+                                    value="{{ old('amount', number_format($balance, 2, '.', '')) }}">
+                            </div>
+                            <div>
+                                <label for="zp-pay-date" class="zp-label">Fecha de pago</label>
+                                <input id="zp-pay-date" name="paid_at" type="date" class="zp-input" required
+                                    max="{{ today()->toDateString() }}" value="{{ old('paid_at', today()->toDateString()) }}">
+                            </div>
+                        </div>
+
+                        <div>
+                            <label for="zp-pay-method" class="zp-label">¿Por dónde pagaste?</label>
+                            <select id="zp-pay-method" name="method" class="zp-input" required>
+                                @foreach ($uploadMethods as $method)
+                                    <option value="{{ $method->code }}" @selected(old('method') === $method->code)>{{ $method->name }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        <div>
+                            <label for="zp-pay-code" class="zp-label">Código de operación <span class="font-normal text-muted">(opcional)</span></label>
+                            <input id="zp-pay-code" name="operation_code" class="zp-input" maxlength="60"
+                                value="{{ old('operation_code') }}" placeholder="El número que aparece en tu constancia">
+                        </div>
+
+                        <div>
+                            <label for="zp-pay-receipt" class="zp-label">Constancia o captura</label>
+                            <input id="zp-pay-receipt" name="receipt" type="file" class="zp-input" required
+                                accept=".jpg,.jpeg,.png,.webp,.pdf">
+                            <p class="zp-help">Imagen o PDF, hasta 5 MB.</p>
+                        </div>
+                    </div>
+
+                    <div class="mt-7 flex justify-end gap-3">
+                        <button type="button" class="ys-btn ys-btn--ghost"
+                            onclick="document.getElementById('zp-payment-upload').close()">Cancelar</button>
+                        <button type="submit" class="ys-btn ys-btn--primary">Enviar comprobante</button>
+                    </div>
+                </form>
+            </dialog>
+
+            {{-- Si la validación falló, el diálogo vuelve a abrirse con los errores --}}
+            @if ($paymentErrors)
+                <script>document.getElementById('zp-payment-upload').showModal()</script>
+            @endif
+        @endif
 
         {{-- Solicitud de comprobante electrónico --}}
         @if ($canRequestInvoice)
@@ -397,7 +483,7 @@
             </dialog>
 
             {{-- Si la validación falló, el diálogo vuelve a abrirse con los errores --}}
-            @if ($errors->any())
+            @if ($errors->hasAny(['billing_document_type', 'billing_document_number', 'billing_name', 'billing_address', 'billing_email']))
                 <script>document.getElementById('zp-invoice-request').showModal()</script>
             @endif
         @endif

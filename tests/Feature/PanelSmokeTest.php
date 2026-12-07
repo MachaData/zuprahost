@@ -75,14 +75,34 @@ class PanelSmokeTest extends TestCase
             '/panel/licencias',
             '/panel/renovaciones',
             '/panel/dominios?vista=lista',
-            '/client/services',
-            '/client/domains',
-            '/client/invoices',
-            '/client/tickets',
-            '/client/licenses',
-            '/client/billing-profile',
+            '/panel/soporte',
+            '/panel/soporte?estado=cerrados',
+            '/panel/soporte/nuevo',
+            '/panel/avisos',
+            '/panel/cuenta',
+            '/contratar',
         ] as $url) {
             $this->get($url)->assertOk();
+        }
+    }
+
+    public function test_old_client_addresses_lead_to_the_portal(): void
+    {
+        // Las pantallas del cliente estaban repartidas entre /panel y el
+        // panel de Filament. Los enlaces antiguos no se rompen.
+        $this->actingAs($this->clientUser());
+
+        foreach ([
+            '/client/services' => '/panel/servicios',
+            '/client/domains' => '/panel/dominios',
+            '/client/invoices' => '/panel/pagos',
+            '/client/licenses' => '/panel/licencias',
+            '/client/tickets' => '/panel/soporte',
+            '/client/tickets/create' => '/panel/soporte/nuevo',
+            '/client/billing-profile' => '/panel/cuenta',
+            '/client/profile' => '/panel/cuenta',
+        ] as $old => $new) {
+            $this->get($old)->assertRedirect($new);
         }
     }
 

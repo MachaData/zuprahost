@@ -59,7 +59,7 @@
                                     Vence {{ $service->ends_at?->format('d/m/Y') ?? '—' }}
                                 </p>
                             </div>
-                            <x-status-badge :status="$service->status"/>
+                            <x-status-badge :status="$service->status" group="service"/>
                         </a>
                     @empty
                         <div class="px-6 py-10 text-center">
@@ -101,7 +101,7 @@
                         </div>
                         <div class="flex justify-between">
                             <dt class="text-muted">Estado</dt>
-                            <dd class="font-medium text-ink">{{ ucfirst($client->status) }}</dd>
+                            <dd class="font-medium text-ink">{{ \App\Support\Status::label('client', $client->status) }}</dd>
                         </div>
                         <div class="flex justify-between">
                             <dt class="text-muted">Dominios por vencer</dt>
@@ -130,13 +130,13 @@
                             </span>
                             Ver qué vence pronto
                         </a>
-                        <a href="{{ url('/client/tickets/create') }}" class="zp-quick">
+                        <a href="{{ route('panel.tickets.create') }}" class="zp-quick">
                             <span class="ys-icon !size-9 !rounded-lg">
                                 <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/></svg>
                             </span>
                             Crear un ticket de soporte
                         </a>
-                        <a href="{{ url('/client/billing-profile') }}" class="zp-quick">
+                        <a href="{{ url('/panel/cuenta#facturacion') }}" class="zp-quick">
                             <span class="ys-icon !size-9 !rounded-lg">
                                 <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10h18"/></svg>
                             </span>

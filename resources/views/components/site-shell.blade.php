@@ -10,10 +10,10 @@
     $brandColor = \App\Support\Branding::color();
 
     $sections = [
-        ['label' => 'Servicios', 'href' => '#servicios'],
-        ['label' => 'Planes', 'href' => '#planes'],
-        ['label' => 'Dominios', 'href' => '#dominios'],
-        ['label' => 'Soporte', 'href' => '#soporte'],
+        ['label' => 'Servicios', 'href' => url('/').'#servicios'],
+        ['label' => 'Planes', 'href' => url('/').'#planes'],
+        ['label' => 'Dominios', 'href' => url('/').'#dominios'],
+        ['label' => 'Soporte', 'href' => url('/').'#soporte'],
     ];
 @endphp
 

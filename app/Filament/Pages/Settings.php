@@ -109,9 +109,10 @@ class Settings extends Page implements HasForms
         return $form
             ->schema([
                 Tabs::make('Configuración')
+                    ->id('configuracion')
                     ->persistTabInQueryString('seccion')
                     ->tabs([
-                        Tabs\Tab::make('Marca')->icon('heroicon-o-swatch')->schema([
+                        Tabs\Tab::make('Marca')->id('marca')->icon('heroicon-o-swatch')->schema([
                         Section::make('Marca')
                             ->description('El logo y el color se aplican al panel de administración, al portal del cliente y a los comprobantes en PDF.')
                             ->columns(2)
@@ -149,7 +150,7 @@ class Settings extends Page implements HasForms
                             ]),
                         ]),
 
-                        Tabs\Tab::make('Cobranza')->icon('heroicon-o-banknotes')->schema([
+                        Tabs\Tab::make('Cobranza')->id('cobranza')->icon('heroicon-o-banknotes')->schema([
                             Section::make('Facturas de renovación')
                                 ->description('Cómo y cuándo se emite la factura del periodo siguiente de cada servicio.')
                                 ->columns(3)
@@ -186,7 +187,7 @@ class Settings extends Page implements HasForms
                                 ]),
                         ]),
 
-                        Tabs\Tab::make('Avisos')->icon('heroicon-o-bell-alert')->schema([
+                        Tabs\Tab::make('Avisos')->id('avisos')->icon('heroicon-o-bell-alert')->schema([
                             Section::make('Recordatorios de vencimiento')
                                 ->description('Avisos automáticos sobre servicios, dominios y facturas. Cada aviso sale una sola vez.')
                                 ->columns(3)
@@ -228,7 +229,7 @@ class Settings extends Page implements HasForms
                                 ]),
                         ]),
 
-                        Tabs\Tab::make('Empresa y SUNAT')->icon('heroicon-o-building-office')->schema([
+                        Tabs\Tab::make('Empresa y SUNAT')->id('empresa')->icon('heroicon-o-building-office')->schema([
                         Section::make('Empresa emisora')
                             ->description('Datos usados en los comprobantes electrónicos.')
                             ->columns(2)

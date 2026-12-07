@@ -54,12 +54,13 @@
                                             <p class="mt-0.5 text-xs text-muted">{{ $service->domain->name }}</p>
                                         @endif
                                     </td>
-                                    <td class="text-muted">{{ ucfirst($service->billing_cycle ?? '—') }}</td>
-                                    <td class="zp-num text-right font-medium">S/ {{ number_format((float) $service->price, 2) }}</td>
-                                    <td @class(['text-red-600 font-medium' => $service->ends_at?->isPast(), 'text-muted' => ! $service->ends_at?->isPast()])>
+                                    <td class="text-muted">{{ $service->cycleLabel() }}</td>
+                                    <td class="zp-num text-right font-medium">S/ {{ number_format($service->effectivePrice(), 2) }}</td>
+                                    @php $overdue = $service->ends_at?->isPast() && in_array($service->status, ['activo', 'vencido', 'suspendido'], true); @endphp
+                                    <td @class(['text-red-600 font-medium' => $overdue, 'text-muted' => ! $overdue])>
                                         {{ $service->ends_at?->format('d/m/Y') ?? '—' }}
                                     </td>
-                                    <td><x-status-badge :status="$service->status"/></td>
+                                    <td><x-status-badge :status="$service->status" group="service"/></td>
                                     <td class="text-right">
                                         <a href="{{ route('panel.service', $service) }}"
                                             class="ys-btn ys-btn--ghost border border-line !px-3 !py-2 !text-xs">

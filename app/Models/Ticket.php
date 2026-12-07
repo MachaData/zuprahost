@@ -33,8 +33,25 @@ class Ticket extends Model
         return $this->hasMany(TicketReply::class);
     }
 
+    /**
+     * Siguiente código libre del día. Se parte del número más alto usado y
+     * no de cuántos tickets hay: contando, borrar un ticket hacía que el
+     * siguiente repitiera un código y el alta fallara.
+     */
     public static function generateCode(): string
     {
-        return 'TK-'.now()->format('Ymd').'-'.str_pad((string) (static::whereDate('created_at', today())->count() + 1), 4, '0', STR_PAD_LEFT);
+        $prefix = 'TK-'.now()->format('Ymd').'-';
+
+        $last = static::query()
+            ->where('code', 'like', $prefix.'%')
+            ->pluck('code')
+            ->map(fn (string $code) => (int) substr($code, strlen($prefix)))
+            ->max() ?? 0;
+
+        do {
+            $code = $prefix.str_pad((string) ++$last, 4, '0', STR_PAD_LEFT);
+        } while (static::where('code', $code)->exists());
+
+        return $code;
     }
 }

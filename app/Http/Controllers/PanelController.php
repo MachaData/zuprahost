@@ -117,10 +117,12 @@ class PanelController extends Controller
                     'name' => $service->name,
                     'detail' => $service->domain?->name,
                     'expires_at' => $service->ends_at,
-                    'price' => (float) $service->price,
+                    'price' => $service->effectivePrice(),
                     'auto_renew' => (bool) $service->auto_renew,
                     'status' => $service->status,
                     'url' => route('panel.service', $service),
+                    'renew' => route('panel.service.renew', $service),
+                    'requested' => $service->renewal_requested_at !== null,
                 ]))
             // Los dominios que el cliente renueva por su cuenta no entran:
             // nosotros no se los vamos a cobrar.
@@ -137,6 +139,8 @@ class PanelController extends Controller
                     'auto_renew' => (bool) $domain->auto_renew,
                     'status' => $domain->status,
                     'url' => url('/panel/dominios'),
+                    'renew' => (float) $domain->renewal_price > 0 ? route('panel.domain.renew', $domain) : null,
+                    'requested' => false,
                 ]))
             ->concat($client->licenses()
                 ->whereNotNull('expires_at')->whereDate('expires_at', '<=', $horizon)
@@ -150,6 +154,8 @@ class PanelController extends Controller
                     'auto_renew' => false,
                     'status' => $license->status,
                     'url' => url('/panel/licencias'),
+                    'renew' => null,
+                    'requested' => false,
                 ]))
             ->sortBy('expires_at')
             ->values();
@@ -310,17 +316,22 @@ class PanelController extends Controller
             ->findOrFail($invoice);
 
         $paid = $invoice->amountPaid();
+        $methods = $invoice->balance() > 0 ? $client->availablePaymentMethods() : collect();
 
         return view('panel.payment', [
+            // Métodos por los que el cliente puede informar un pago con su
+            // constancia; los de pasarela se confirman solos.
+            'uploadMethods' => $methods->filter(fn ($method) => $method->requires_receipt)->values()
+                ->whenEmpty(fn () => $methods),
+            'methodNames' => \App\Models\PaymentMethod::methodOptions(),
+            'pendingReview' => (float) $invoice->payments->where('status', 'pendiente')->sum('amount'),
             'client' => $client,
             'invoice' => $invoice,
             'paid' => $paid,
             'balance' => max(0, (float) $invoice->total - $paid),
             'canRequestInvoice' => $invoice->canRequestElectronicInvoice(),
             // Solo hace falta saber cómo pagar si queda algo por pagar.
-            'methods' => $invoice->balance() > 0
-                ? $client->availablePaymentMethods()
-                : collect(),
+            'methods' => $methods,
             'paymentLinks' => $invoice->balance() > 0
                 ? $invoice->paymentLinks()
                 : collect(),
@@ -341,6 +352,14 @@ class PanelController extends Controller
         return view('panel.service', [
             'client' => $client,
             'service' => $service,
+            // Factura viva de este servicio: si existe, lo siguiente que debe
+            // hacer el cliente es pagarla, no pedir otra.
+            'openInvoice' => $client->invoices()
+                ->outstanding()
+                ->whereHas('items', fn ($q) => $q->where('service_id', $service->id))
+                ->latest('id')
+                ->first(),
+            'canRenew' => in_array($service->status, ['activo', 'vencido', 'suspendido'], true),
             'hosting' => $service->hosting,
             'accesses' => $service->visibleAccesses,
             'planFeatures' => $service->product?->planFeatures() ?? [],

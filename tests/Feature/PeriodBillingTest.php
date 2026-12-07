@@ -200,6 +200,10 @@ class PeriodBillingTest extends TestCase
         $client->update(['user_id' => $user->id]);
 
         $this->assertTrue($user->hasRole('Cliente'));
+
+        // El cliente entra desde su propio navegador, no desde la sesión
+        // del administrador.
+        $this->flushSession();
         $this->actingAs($user->refresh())->get('/panel')->assertOk();
     }
 

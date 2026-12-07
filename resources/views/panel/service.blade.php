@@ -7,24 +7,73 @@
             Volver a mis servicios
         </a>
 
+        <x-portal-flash/>
+
         {{-- Cabecera --}}
         <div class="flex flex-wrap items-start justify-between gap-4">
             <div>
-                <p class="ys-eyebrow">{{ $service->product?->category ? ucfirst($service->product->category) : 'Servicio' }}</p>
+                <p class="ys-eyebrow">{{ $service->product?->category ? (\App\Support\Catalog::describe($service->product->category)['label']) : 'Servicio' }}</p>
                 <h1 class="mt-1 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">{{ $service->name }}</h1>
                 @if ($service->domain?->name)
                     <p class="mt-1 text-muted">{{ $service->domain->name }}</p>
                 @endif
             </div>
-            <x-status-badge :status="$service->status" class="!px-4 !py-1.5 !text-sm"/>
+            <x-status-badge :status="$service->status" group="service" class="!px-4 !py-1.5 !text-sm"/>
         </div>
+
+        {{-- Qué pasa con este servicio y qué puede hacer el cliente --}}
+        @if ($openInvoice)
+            <div class="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4">
+                <p class="text-sm text-amber-900">
+                    <span class="font-semibold">
+                        {{ $service->status === 'pendiente' ? 'Paga la factura para activar este servicio.' : 'Tienes una factura por pagar de este servicio.' }}
+                    </span>
+                    {{ $openInvoice->code }} · saldo S/ {{ number_format($openInvoice->balance(), 2) }}
+                    @if ($openInvoice->due_at) · vence el {{ $openInvoice->due_at->format('d/m/Y') }} @endif
+                </p>
+                <a href="{{ route('panel.payment', $openInvoice) }}" class="ys-btn ys-btn--primary !py-2.5">Ver y pagar</a>
+            </div>
+        @elseif ($service->renewal_requested_at)
+            <div class="mt-6 rounded-2xl border border-brand-200 bg-brand-50 px-5 py-4 text-sm text-brand-900">
+                <span class="font-semibold">Recibimos tu solicitud de renovación</span>
+                el {{ $service->renewal_requested_at->format('d/m/Y') }}. Te contactaremos para coordinarla.
+            </div>
+        @elseif ($canRenew)
+            <div class="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-line bg-white px-5 py-4">
+                <p class="text-sm text-muted">
+                    @if ($service->ends_at?->isPast())
+                        <span class="font-semibold text-red-600">Este servicio venció el {{ $service->ends_at->format('d/m/Y') }}.</span>
+                        Renuévalo para evitar la suspensión.
+                    @elseif ($service->auto_renew)
+                        Te emitiremos la factura de renovación antes del vencimiento. Si prefieres adelantarte, puedes renovar ahora.
+                    @else
+                        Este servicio se renueva a pedido. Cuando quieras extenderlo, solicítalo aquí.
+                    @endif
+                </p>
+                <form method="POST" action="{{ route('panel.service.renew', $service) }}">
+                    @csrf
+                    <button type="submit" class="ys-btn ys-btn--primary !py-2.5">
+                        {{ $service->isRecurring() ? 'Renovar ahora' : 'Solicitar renovación' }}
+                    </button>
+                </form>
+            </div>
+        @elseif ($service->status === 'pendiente')
+            <div class="mt-6 rounded-2xl border border-line bg-white px-5 py-4 text-sm text-muted">
+                Estamos preparando este servicio. Te avisaremos cuando esté activo.
+            </div>
+        @endif
 
         {{-- Resumen --}}
         <div class="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
             <div class="zp-stat">
                 <p class="zp-stat__label">Precio</p>
-                <p class="zp-stat__value zp-num">S/ {{ number_format((float) $service->price, 2) }}</p>
-                <p class="mt-0.5 text-xs text-muted">{{ ucfirst($service->billing_cycle ?? '—') }}</p>
+                <p class="zp-stat__value zp-num">S/ {{ number_format($service->effectivePrice(), 2) }}</p>
+                <p class="mt-0.5 text-xs text-muted">
+                    {{ $service->cycleLabel() }}
+                    @if ($service->hasActiveDiscount())
+                        · antes S/ {{ number_format((float) $service->price, 2) }}
+                    @endif
+                </p>
             </div>
             <div class="zp-stat">
                 <p class="zp-stat__label">Contratado</p>
@@ -32,18 +81,41 @@
             </div>
             <div class="zp-stat">
                 <p class="zp-stat__label">Vence</p>
-                <p @class(['zp-stat__value', 'text-red-600' => $service->ends_at?->isPast()])>
+                <p @class(['zp-stat__value', 'text-red-600' => $service->ends_at?->isPast() && $service->status !== 'cancelado'])>
                     {{ $service->ends_at?->format('d/m/Y') ?? '—' }}
                 </p>
+                @if ($service->ends_at && in_array($service->status, ['activo', 'vencido', 'suspendido'], true))
+                    <p class="mt-0.5 text-xs text-muted">{{ \App\Filament\Resources\ServiceResource::dueIn($service) }}</p>
+                @endif
             </div>
             <div class="zp-stat">
                 <p class="zp-stat__label">Renovación</p>
-                <p class="zp-stat__value">{{ $service->auto_renew ? 'Automática' : 'Manual' }}</p>
-                @if ($service->next_renewal_at)
-                    <p class="mt-0.5 text-xs text-muted">{{ $service->next_renewal_at->format('d/m/Y') }}</p>
+                <p class="zp-stat__value">
+                    {{ ! $service->isRecurring() ? 'Pago único' : ($service->auto_renew ? 'Automática' : 'A pedido') }}
+                </p>
+                @if ($service->isRecurring())
+                    <p class="mt-0.5 text-xs text-muted">
+                        {{ $service->auto_renew ? 'Te facturamos antes de vencer' : 'La solicitas tú cuando quieras' }}
+                    </p>
                 @endif
             </div>
         </div>
+
+        {{-- Lo acordado con este cliente --}}
+        @if ($service->hasActiveDiscount() || filled($service->special_terms))
+            <section class="ys-card mt-6">
+                <h2 class="font-bold text-ink">Condiciones de tu servicio</h2>
+                @if ($service->hasActiveDiscount())
+                    <p class="mt-2 text-sm text-ink-soft">
+                        <span class="zp-badge mr-2 bg-emerald-50 text-emerald-700">Descuento</span>
+                        {{ $service->discountLabel() }}@if ($service->discount_ends_at), válido hasta el {{ $service->discount_ends_at->format('d/m/Y') }}@endif.
+                    </p>
+                @endif
+                @if (filled($service->special_terms))
+                    <p class="mt-3 whitespace-pre-line text-sm leading-relaxed text-ink-soft">{{ $service->special_terms }}</p>
+                @endif
+            </section>
+        @endif
 
         {{-- Accesos directos: panel, webmail, consola… --}}
         @if ($accesses->isNotEmpty())
@@ -216,13 +288,13 @@
 
                 <p class="border-t border-line bg-canvas px-7 py-4 text-xs text-muted">
                     ¿Necesitas tu contraseña o un acceso nuevo? Escríbenos por
-                    <a href="{{ url('/client/tickets/create') }}" class="font-semibold text-brand-600 hover:text-brand-700">soporte</a>
+                    <a href="{{ route('panel.tickets.create', ['asunto' => 'Consulta sobre '.$service->name]) }}" class="font-semibold text-brand-600 hover:text-brand-700">soporte</a>
                     — por seguridad no se muestran contraseñas aquí.
                 </p>
             @else
                 <div class="zp-empty">
                     <p class="text-sm text-muted">Este servicio no tiene datos de alojamiento asociados.</p>
-                    <a href="{{ url('/client/tickets/create') }}" class="ys-link mt-3 justify-center">Consultar a soporte →</a>
+                    <a href="{{ route('panel.tickets.create', ['asunto' => 'Consulta sobre '.$service->name]) }}" class="ys-link mt-3 justify-center">Consultar a soporte →</a>
                 </div>
             @endif
         </section>

@@ -191,6 +191,11 @@ class ServiceManager
         // el servicio activo y su hosting vencido.
         $service->hosting?->update(['expires_at' => $newEnd, 'status' => 'activo']);
 
+        // Con su primer servicio en marcha, un prospecto ya es cliente.
+        if ($service->client?->status === 'prospecto') {
+            $service->client->update(['status' => 'activo']);
+        }
+
         $service->client?->sendNotification(new ServiceRenewedNotification($service));
 
         return $renewal;
