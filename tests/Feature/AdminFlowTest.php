@@ -70,6 +70,9 @@ class AdminFlowTest extends TestCase
                 'wants_invoice' => true,
                 'email' => 'contacto@miempresa.com',
                 'country' => 'Perú',
+                // Este caso prueba el alta en dos pasos: se crea sin acceso y
+                // luego se concede con la acción «Dar acceso al portal».
+                'create_portal_access' => false,
             ])
             ->call('create')
             ->assertHasNoFormErrors();

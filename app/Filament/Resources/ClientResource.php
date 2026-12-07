@@ -110,9 +110,30 @@ class ClientResource extends Resource
                         ->required(),
                 ]),
             Forms\Components\Section::make('Acceso al portal')
-                ->description('Sin usuario vinculado el cliente no puede entrar. Usa «Dar acceso al portal» en el listado para crearlo de una vez.')
+                ->description('El cliente entra en '.url('/client/login').' con su correo y contraseña.')
                 ->collapsed(fn (?Client $record) => $record?->user_id !== null)
                 ->schema([
+                    // Al crear: el usuario de acceso nace en el mismo paso. Hacerlo
+                    // en dos pantallas dejaba clientes que no podían entrar.
+                    Forms\Components\Toggle::make('create_portal_access')
+                        ->label('Crear acceso al portal ahora')
+                        ->helperText('El cliente entrará con el correo principal de arriba.')
+                        ->default(true)
+                        ->live()
+                        ->dehydrated(false)
+                        ->visibleOn('create'),
+                    Forms\Components\TextInput::make('portal_password')
+                        ->label('Contraseña temporal')
+                        ->password()
+                        ->revealable()
+                        ->rule(\Illuminate\Validation\Rules\Password::defaults())
+                        ->default(fn () => \App\Support\Credentials::password())
+                        ->helperText('Cópiala antes de guardar: no se vuelve a mostrar. El cliente puede cambiarla desde «Mi cuenta».')
+                        ->dehydrated(false)
+                        ->visible(fn (Forms\Get $get, string $operation) => $operation === 'create' && $get('create_portal_access'))
+                        ->required(fn (Forms\Get $get) => (bool) $get('create_portal_access')),
+
+                    // Al editar: ver o cambiar el usuario vinculado.
                     Forms\Components\Select::make('user_id')
                         ->label('Usuario vinculado')
                         // Solo usuarios con rol Cliente y que no pertenezcan ya
@@ -129,7 +150,9 @@ class ClientResource extends Resource
                         )
                         ->searchable()
                         ->preload()
-                        ->placeholder('Sin acceso al portal'),
+                        ->placeholder('Sin acceso al portal')
+                        ->helperText('Sin usuario vinculado el cliente no puede entrar. Usa «Dar acceso al portal» en el listado para crearlo.')
+                        ->visibleOn('edit'),
                 ]),
             Forms\Components\Section::make('Métodos de pago')
                 ->description('Sin marcar nada, el cliente ve todos los métodos activos. Marca solo si quieres limitarlo a algunos.')
@@ -309,6 +332,7 @@ class ClientResource extends Resource
     {
         return [
             RelationManagers\ServicesRelationManager::class,
+            RelationManagers\HostingsRelationManager::class,
             RelationManagers\DomainsRelationManager::class,
             RelationManagers\InvoicesRelationManager::class,
             RelationManagers\PaymentsRelationManager::class,
