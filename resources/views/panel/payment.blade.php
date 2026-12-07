@@ -161,8 +161,8 @@
                             <tr>
                                 <td class="text-ink">{{ $item->description }}</td>
                                 <td class="zp-num text-right text-muted">{{ rtrim(rtrim(number_format((float) $item->quantity, 2), '0'), '.') }}</td>
-                                <td class="zp-num text-right text-muted">S/ {{ number_format((float) $item->unit_price, 2) }}</td>
-                                <td class="zp-num text-right font-medium">S/ {{ number_format((float) $item->total, 2) }}</td>
+                                <td class="zp-num whitespace-nowrap text-right text-muted">S/ {{ number_format((float) $item->unit_price, 2) }}</td>
+                                <td class="zp-num whitespace-nowrap text-right font-medium">S/ {{ number_format((float) $item->total, 2) }}</td>
                             </tr>
                         @empty
                             <tr><td colspan="4" class="text-center text-muted">Sin ítems registrados.</td></tr>

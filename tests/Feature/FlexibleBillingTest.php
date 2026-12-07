@@ -269,4 +269,28 @@ class FlexibleBillingTest extends TestCase
         $this->assertSame(15.0, $quarterly->monthlyValue());
         $this->assertSame(0.0, $oneTime->monthlyValue());
     }
+
+    public function test_an_active_recurring_service_always_gets_an_expiry_date(): void
+    {
+        $client = $this->client();
+        $plan = $this->plan(['billing_cycle' => 'trimestral', 'price' => 150]);
+
+        // Elegir el plan propone el vencimiento: un periodo desde hoy.
+        $form = Livewire::test(ServiceResource\Pages\CreateService::class)
+            ->fillForm(['client_id' => $client->id, 'status' => 'activo'])
+            ->fillForm(['product_id' => $plan->id])
+            ->assertFormSet(['billing_cycle' => 'trimestral', 'ends_at' => '2027-03-06']);
+
+        // Sin esa fecha el servicio nunca avisaría ni se cobraría: se exige.
+        $form->fillForm(['ends_at' => null])
+            ->call('create')
+            ->assertHasFormErrors(['ends_at' => 'required']);
+
+        // Un servicio pendiente sí puede quedar sin fecha: la fija su primer cobro.
+        $form->fillForm(['status' => 'pendiente', 'ends_at' => null])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $this->assertNull(Service::where('client_id', $client->id)->firstOrFail()->ends_at);
+    }
 }

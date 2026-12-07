@@ -116,13 +116,15 @@ class ServiceResource extends Resource
                         ->live()
                         ->placeholder('Sin plan: servicio a medida')
                         ->helperText('Los planes a medida de este cliente aparecen primero. Sin plan, el servicio se define solo con lo de abajo.')
-                        ->afterStateUpdated(function ($state, Forms\Set $set) {
+                        ->afterStateUpdated(function ($state, Forms\Set $set, Forms\Get $get) {
                             if ($product = Product::find($state)) {
                                 $set('name', $product->name);
                                 $set('billing_cycle', $product->billing_cycle);
                                 $set('cycle_months', $product->cycle_months);
                                 $set('price', (float) $product->price);
                             }
+
+                            static::suggestEnd($get, $set);
                         }),
 
                     Forms\Components\TextInput::make('name')->label('Nombre del servicio')
@@ -158,6 +160,8 @@ class ServiceResource extends Resource
                             if ($product = Product::find($get('product_id'))) {
                                 $set('price', $product->priceFor($state, (int) $get('cycle_months') ?: null));
                             }
+
+                            static::suggestEnd($get, $set);
                         }),
 
                     Forms\Components\TextInput::make('cycle_months')->label('Cada cuántos meses')
@@ -229,20 +233,17 @@ class ServiceResource extends Resource
                     Forms\Components\DatePicker::make('ends_at')->label('Vence el')
                         ->native(false)->displayFormat('d/m/Y')
                         ->afterOrEqual('starts_at')
+                        // Un servicio activo que se renueva sin fecha de
+                        // vencimiento nunca avisa ni se factura: se exige.
+                        ->required(fn (Forms\Get $get) => $get('status') === 'activo'
+                            && BillingCycle::isRecurring($get('billing_cycle')))
+                        ->validationMessages(['required' => 'Indica hasta cuándo está pagado: sin esa fecha el servicio no avisa ni se renueva.'])
                         ->helperText('Hasta cuándo está pagado. Vacío en un servicio pendiente: lo fija el primer cobro.')
                         ->hintAction(
                             Forms\Components\Actions\Action::make('fill_period')
                                 ->label('Un periodo desde el inicio')
                                 ->icon('heroicon-m-calendar-days')
-                                ->action(function (Forms\Get $get, Forms\Set $set) {
-                                    $start = Carbon::parse($get('starts_at') ?: today());
-
-                                    $end = BillingCycle::isRecurring($get('billing_cycle'))
-                                        ? BillingCycle::advance($start, $get('billing_cycle'), (int) $get('cycle_months') ?: null)->subDay()
-                                        : $start->copy()->addYear()->subDay();
-
-                                    $set('ends_at', $end->toDateString());
-                                }),
+                                ->action(fn (Forms\Get $get, Forms\Set $set) => static::suggestEnd($get, $set, force: true)),
                         ),
 
                     Forms\Components\Toggle::make('auto_renew')->label('Renovación automática')
@@ -301,6 +302,30 @@ class ServiceResource extends Resource
         }
 
         return $id ? (int) $id : null;
+    }
+
+    /**
+     * Propone el vencimiento: un periodo completo desde la fecha de
+     * contratación. No pisa una fecha que ya esté puesta, salvo que se pida.
+     */
+    protected static function suggestEnd(Forms\Get $get, Forms\Set $set, bool $force = false): void
+    {
+        if (! $force && (filled($get('ends_at')) || $get('status') !== 'activo')) {
+            return;
+        }
+
+        $start = Carbon::parse($get('starts_at') ?: today());
+
+        // El periodo incluye su último día: contratado el 7 de diciembre por
+        // un año, está pagado hasta el 6 de diciembre siguiente, igual que
+        // en los pedidos del portal y en las renovaciones.
+        $end = BillingCycle::isRecurring($get('billing_cycle'))
+            ? BillingCycle::advance($start, $get('billing_cycle'), (int) $get('cycle_months') ?: null)->subDay()
+            : null;
+
+        if ($end || $force) {
+            $set('ends_at', ($end ?? $start->copy()->addYear()->subDay())->toDateString());
+        }
     }
 
     /**
