@@ -11,13 +11,14 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Client extends Model
 {
     protected $fillable = [
-        'user_id', 'type', 'name', 'document_type', 'document_number', 'wants_invoice',
+        'user_id', 'type', 'name', 'document_type', 'document_number', 'wants_invoice', 'discount_percent',
         'email', 'phone', 'whatsapp', 'address', 'city', 'country',
         'status', 'notes', 'registered_at',
     ];
 
     protected $casts = [
         'wants_invoice' => 'boolean',
+        'discount_percent' => 'decimal:2',
         'registered_at' => 'datetime',
     ];
 
@@ -66,6 +67,14 @@ class Client extends Model
     public function licenses(): HasMany
     {
         return $this->hasMany(License::class);
+    }
+
+    /**
+     * Planes armados a medida para este cliente.
+     */
+    public function customPlans(): HasMany
+    {
+        return $this->hasMany(Product::class);
     }
 
     /**

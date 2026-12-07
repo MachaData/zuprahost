@@ -3,8 +3,10 @@
 namespace App\Providers;
 
 use App\Listeners\RecordAuthenticationActivity;
+use App\Models\Invoice;
 use App\Models\Payment;
 use App\Models\User;
+use App\Observers\InvoiceObserver;
 use App\Observers\PaymentObserver;
 use App\Observers\UserObserver;
 use Filament\Support\Facades\FilamentView;
@@ -33,6 +35,7 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Payment::observe(PaymentObserver::class);
+        Invoice::observe(InvoiceObserver::class);
         User::observe(UserObserver::class);
 
         $this->configureSecurity();

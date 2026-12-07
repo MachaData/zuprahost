@@ -83,6 +83,11 @@ class ClientResource extends Resource
                         ->helperText(fn (Forms\Get $get) => $get('document_type') === 'ruc'
                             ? 'Con RUC se puede emitir factura electrónica vía APISPERU.'
                             : null),
+                    Forms\Components\TextInput::make('discount_percent')
+                        ->label('Descuento acordado')
+                        ->numeric()->minValue(0)->maxValue(100)->suffix('%')
+                        ->placeholder('Ninguno')
+                        ->helperText('Se propone al contratarle un servicio nuevo. No cambia los que ya tiene.'),
                     Forms\Components\Toggle::make('wants_invoice')
                         ->label('¿Desea facturación electrónica?')
                         ->helperText('Si está activo, sus pagos generan comprobante electrónico (factura si tiene RUC, de lo contrario boleta).')

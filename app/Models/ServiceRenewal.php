@@ -9,8 +9,19 @@ class ServiceRenewal extends Model
 {
     protected $fillable = [
         'service_id', 'invoice_id', 'user_id',
-        'previous_ends_at', 'new_ends_at', 'amount', 'notes',
+        'previous_ends_at', 'new_ends_at', 'amount', 'source', 'notes',
     ];
+
+    /** De dónde salió cada renovación, para leer el historial. */
+    public const SOURCES = [
+        'manual' => 'Renovación manual',
+        'pago' => 'Pago de factura',
+    ];
+
+    public function sourceLabel(): string
+    {
+        return self::SOURCES[$this->source] ?? ucfirst((string) $this->source);
+    }
 
     protected $casts = [
         'previous_ends_at' => 'date',

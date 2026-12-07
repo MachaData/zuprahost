@@ -2,13 +2,16 @@
 
 namespace App\Models;
 
+use App\Support\BillingCycle;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Product extends Model
 {
     protected $fillable = [
-        'name', 'category', 'billing_cycle', 'price', 'cost',
+        'client_id', 'name', 'category', 'billing_cycle', 'cycle_months', 'price', 'cycle_prices', 'cost',
         'description', 'is_active', 'is_renewable',
         'email_accounts_limit', 'disk_limit_mb', 'bandwidth_limit_mb',
         'websites_limit', 'databases_limit', 'panel_type', 'specs',
@@ -20,6 +23,8 @@ class Product extends Model
         'is_active' => 'boolean',
         'is_renewable' => 'boolean',
         'specs' => 'array',
+        'cycle_prices' => 'array',
+        'cycle_months' => 'integer',
         'email_accounts_limit' => 'integer',
         'disk_limit_mb' => 'integer',
         'bandwidth_limit_mb' => 'integer',
@@ -63,6 +68,98 @@ class Product extends Model
         }
 
         return $features;
+    }
+
+    /**
+     * Cliente dueño del plan cuando es a medida. Un plan comercial no tiene.
+     */
+    public function client(): BelongsTo
+    {
+        return $this->belongsTo(Client::class);
+    }
+
+    public function isCustom(): bool
+    {
+        return $this->client_id !== null;
+    }
+
+    /**
+     * Planes comerciales: los que se ofrecen a cualquiera.
+     */
+    public function scopeCommercial(Builder $query): Builder
+    {
+        return $query->whereNull('client_id');
+    }
+
+    /**
+     * Lo que se le puede contratar a un cliente: los planes comerciales y
+     * los armados para él. Los de otros clientes nunca aparecen.
+     */
+    public function scopeAvailableFor(Builder $query, ?int $clientId): Builder
+    {
+        return $query->where(fn (Builder $q) => $q
+            ->whereNull('client_id')
+            ->when($clientId, fn (Builder $q) => $q->orWhere('client_id', $clientId)));
+    }
+
+    /**
+     * Ciclos en los que se vende el plan, con su precio: el principal más
+     * los alternativos que tengan un importe cargado.
+     *
+     * @return array<string, float>
+     */
+    public function cyclePriceTable(): array
+    {
+        $table = [$this->billing_cycle => (float) $this->price];
+
+        // Se guarda como filas [{cycle, price}], que es como lo edita el
+        // formulario.
+        foreach ($this->cycle_prices ?? [] as $row) {
+            $cycle = $row['cycle'] ?? null;
+            $price = $row['price'] ?? null;
+
+            if ($cycle !== $this->billing_cycle && is_numeric($price) && array_key_exists($cycle, BillingCycle::MONTHS)) {
+                $table[$cycle] = (float) $price;
+            }
+        }
+
+        return $table;
+    }
+
+    /**
+     * Precio del plan para un ciclo.
+     *
+     * Si el plan no tiene ese ciclo en su tabla se calcula en proporción al
+     * precio principal: un plan de S/ 20 al mes sale S/ 60 al trimestre. El
+     * pago único y el ciclo a medida no se pueden deducir: devuelven el
+     * precio principal para que el administrador lo ajuste a mano.
+     */
+    public function priceFor(?string $cycle, ?int $customMonths = null): float
+    {
+        $table = $this->cyclePriceTable();
+
+        if ($cycle === null || array_key_exists($cycle, $table) && $cycle !== BillingCycle::CUSTOM) {
+            return $table[$cycle ?? $this->billing_cycle] ?? (float) $this->price;
+        }
+
+        $baseMonths = BillingCycle::months($this->billing_cycle, $this->cycle_months);
+        $targetMonths = BillingCycle::months($cycle, $customMonths);
+
+        if ($baseMonths === null || $targetMonths === null) {
+            return (float) $this->price;
+        }
+
+        return round((float) $this->price / $baseMonths * $targetMonths, 2);
+    }
+
+    public function cycleLabel(): string
+    {
+        return BillingCycle::label($this->billing_cycle, $this->cycle_months);
+    }
+
+    public function cycleSuffix(): string
+    {
+        return BillingCycle::suffix($this->billing_cycle, $this->cycle_months);
     }
 
     public function services(): HasMany

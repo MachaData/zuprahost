@@ -3,8 +3,9 @@
 namespace App\Filament\Resources;
 
 use App\Filament\Resources\ProductResource\Pages;
-use App\Models\Product;
 use App\Filament\Concerns\AuthorizesWithPermissions;
+use App\Models\Product;
+use App\Support\BillingCycle;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Notifications\Notification;
@@ -28,9 +29,13 @@ class ProductResource extends Resource
 
     protected static ?string $navigationGroup = 'Catálogo';
 
-    protected static ?string $modelLabel = 'producto';
+    protected static ?string $navigationLabel = 'Planes y productos';
 
-    protected static ?string $pluralModelLabel = 'productos y planes';
+    protected static ?string $modelLabel = 'plan';
+
+    protected static ?string $pluralModelLabel = 'planes y productos';
+
+    protected static ?string $recordTitleAttribute = 'name';
 
     public static function categories(): array
     {
@@ -58,18 +63,64 @@ class ProductResource extends Resource
     public static function form(Form $form): Form
     {
         return $form->schema([
-            Forms\Components\Section::make()->columns(2)->schema([
-                Forms\Components\TextInput::make('name')->label('Nombre del producto')->required()->columnSpanFull(),
+            Forms\Components\Section::make('El plan')->columns(2)->schema([
+                Forms\Components\TextInput::make('name')->label('Nombre')->required()->maxLength(255)->columnSpanFull(),
                 Forms\Components\Select::make('category')->label('Categoría')->options(self::categories())->required(),
-                Forms\Components\Select::make('billing_cycle')->label('Tipo de cobro')->options([
-                    'mensual' => 'Mensual', 'anual' => 'Anual', 'unico' => 'Pago único',
-                ])->default('mensual')->required(),
-                Forms\Components\TextInput::make('price')->label('Precio de venta')->numeric()->prefix('S/')->default(0)->required(),
-                Forms\Components\TextInput::make('cost')->label('Costo interno')->numeric()->prefix('S/')->default(0),
-                Forms\Components\Toggle::make('is_active')->label('Activo')->default(true),
-                Forms\Components\Toggle::make('is_renewable')->label('Renovable')->default(true),
-                Forms\Components\Textarea::make('description')->label('Descripción')->columnSpanFull(),
+
+                // Un plan con cliente es a medida: solo se le puede contratar
+                // a él y nunca sale en el sitio público. Los planes comerciales
+                // no se ven afectados por lo que se arme aquí.
+                Forms\Components\Select::make('client_id')->label('Plan exclusivo de')
+                    ->relationship('client', 'name')
+                    ->searchable()->preload()
+                    ->placeholder('Plan comercial: para todos')
+                    ->helperText('Elige un cliente para armar un plan a medida que solo él puede contratar.'),
+
+                Forms\Components\Textarea::make('description')->label('Descripción')->rows(2)->columnSpanFull(),
+
+                Forms\Components\Toggle::make('is_active')->label('Se puede contratar')->default(true)
+                    ->helperText('Apagado, deja de ofrecerse; quienes ya lo tienen no cambian.'),
+                Forms\Components\Toggle::make('is_renewable')->label('Se renueva')->default(true)
+                    ->helperText('Apagado, se cobra una vez y no genera facturas de renovación.'),
             ]),
+
+            Forms\Components\Section::make('Precio y ciclo')
+                ->description('El precio es sin descuentos. Lo negociado con cada cliente se ajusta en su servicio, no aquí.')
+                ->columns(3)
+                ->schema([
+                    Forms\Components\Select::make('billing_cycle')->label('Ciclo principal')
+                        ->options(BillingCycle::options())
+                        ->default('anual')->required()->live(),
+                    Forms\Components\TextInput::make('cycle_months')->label('Cada cuántos meses')
+                        ->numeric()->minValue(1)->maxValue(120)->suffix('meses')
+                        ->visible(fn (Forms\Get $get) => $get('billing_cycle') === BillingCycle::CUSTOM)
+                        ->required(fn (Forms\Get $get) => $get('billing_cycle') === BillingCycle::CUSTOM),
+                    Forms\Components\TextInput::make('price')->label('Precio de venta')
+                        ->numeric()->minValue(0)->prefix('S/')->default(0)->required(),
+                    Forms\Components\TextInput::make('cost')->label('Costo interno')
+                        ->numeric()->minValue(0)->prefix('S/')->default(0)
+                        ->helperText('Para calcular el margen. El cliente no lo ve.'),
+
+                    // El mismo plan en otros ciclos, normalmente más barato a
+                    // plazo largo. Lo que no se cargue aquí se calcula en
+                    // proporción al precio principal.
+                    Forms\Components\Repeater::make('cycle_prices')->label('Precio en otros ciclos')
+                        ->helperText('Opcional. Un ciclo que no cargues se calcula en proporción al precio principal.')
+                        ->schema([
+                            Forms\Components\Select::make('cycle')->label('Ciclo')
+                                ->options(BillingCycle::fixedOptions())
+                                ->required()
+                                ->disableOptionsWhenSelectedInSiblingRepeaterItems(),
+                            Forms\Components\TextInput::make('price')->label('Precio')
+                                ->numeric()->minValue(0)->prefix('S/')->required(),
+                        ])
+                        ->columns(2)
+                        ->defaultItems(0)
+                        ->reorderable(false)
+                        ->addActionLabel('Añadir ciclo')
+                        ->visible(fn (Forms\Get $get) => ! in_array($get('billing_cycle'), [BillingCycle::ONE_TIME, BillingCycle::CUSTOM], true))
+                        ->columnSpanFull(),
+                ]),
 
             // Lo que distingue un plan de otro. Se copia como límite al dar de
             // alta el hosting del cliente y se muestra en el detalle del
@@ -112,11 +163,17 @@ class ProductResource extends Resource
     {
         return $table
             ->columns([
-                Tables\Columns\TextColumn::make('name')->label('Producto')->searchable()->sortable(),
+                Tables\Columns\TextColumn::make('name')->label('Plan')->searchable()->sortable()
+                    ->description(fn (Product $r) => $r->client ? 'A medida · '.$r->client->name : null),
                 Tables\Columns\TextColumn::make('category')->label('Categoría')->badge()
                     ->formatStateUsing(fn ($state) => self::categories()[$state] ?? $state),
-                Tables\Columns\TextColumn::make('billing_cycle')->label('Cobro')->badge(),
-                Tables\Columns\TextColumn::make('price')->label('Precio')->money('PEN')->sortable(),
+                Tables\Columns\TextColumn::make('price')->label('Precio')->money('PEN')->sortable()
+                    ->description(function (Product $r): string {
+                        $others = collect($r->cyclePriceTable())->except($r->billing_cycle)
+                            ->map(fn (float $price, string $cycle) => 'S/ '.number_format($price, 2).' '.BillingCycle::suffix($cycle));
+
+                        return $r->cycleLabel().($others->isNotEmpty() ? ' · '.$others->implode(' · ') : '');
+                    }),
                 Tables\Columns\TextColumn::make('cost')->label('Costo')->money('PEN')->toggleable(),
                 // Cuántos clientes dependen de este plan: es lo que decide si
                 // un cambio de precio o una baja son inocuos o no.
@@ -124,13 +181,15 @@ class ProductResource extends Resource
                     ->counts('services')
                     ->suffix(' servicios')
                     ->sortable(),
-                Tables\Columns\IconColumn::make('is_active')->label('Activo')->boolean(),
-                Tables\Columns\IconColumn::make('is_renewable')->label('Renovable')->boolean()->toggleable(),
+                Tables\Columns\IconColumn::make('is_active')->label('Se ofrece')->boolean(),
+                Tables\Columns\IconColumn::make('is_renewable')->label('Se renueva')->boolean()->toggleable(),
             ])
+            ->modifyQueryUsing(fn ($query) => $query->with('client'))
             ->defaultSort('name')
             ->filters([
                 Tables\Filters\SelectFilter::make('category')->label('Categoría')->options(self::categories()),
-                Tables\Filters\TernaryFilter::make('is_active')->label('Activo'),
+                Tables\Filters\SelectFilter::make('billing_cycle')->label('Ciclo')->options(BillingCycle::options()),
+                Tables\Filters\TernaryFilter::make('is_active')->label('Se ofrece'),
             ])
             ->actions([
                 Tables\Actions\EditAction::make(),
@@ -150,6 +209,53 @@ class ProductResource extends Resource
                         $replica->is_active = false;
                     })
                     ->successRedirectUrl(fn (Product $replica): string => static::getUrl('edit', ['record' => $replica])),
+
+                // Plan a medida a partir de uno comercial: se copia con todo
+                // lo que incluye y queda atado a un cliente. El original no
+                // cambia ni un céntimo.
+                Tables\Actions\Action::make('personalizar')
+                    ->label('A medida para un cliente')
+                    ->icon('heroicon-o-user-plus')
+                    ->color('gray')
+                    ->visible(fn (Product $r) => ! $r->isCustom() && auth()->user()?->can('create product'))
+                    ->modalHeading(fn (Product $r) => "Plan a medida a partir de «{$r->name}»")
+                    ->modalDescription('Crea una copia exclusiva para un cliente. El plan comercial y quienes ya lo tienen no cambian.')
+                    ->modalSubmitActionLabel('Crear plan a medida')
+                    ->fillForm(fn (Product $r) => [
+                        'name' => $r->name.' · a medida',
+                        'price' => (float) $r->price,
+                        'billing_cycle' => $r->billing_cycle,
+                    ])
+                    ->form([
+                        Forms\Components\Select::make('client_id')->label('Cliente')
+                            ->options(fn () => \App\Models\Client::orderBy('name')->pluck('name', 'id'))
+                            ->searchable()->required(),
+                        Forms\Components\TextInput::make('name')->label('Nombre del plan')->required()->maxLength(255),
+                        Forms\Components\Select::make('billing_cycle')->label('Ciclo')
+                            ->options(BillingCycle::fixedOptions() + [BillingCycle::ONE_TIME => 'Pago único'])
+                            ->required(),
+                        Forms\Components\TextInput::make('price')->label('Precio acordado')
+                            ->numeric()->minValue(0)->prefix('S/')->required(),
+                    ])
+                    ->action(function (Product $record, array $data) {
+                        $custom = $record->replicate(['services_count']);
+                        $custom->fill([
+                            'client_id' => $data['client_id'],
+                            'name' => $data['name'],
+                            'billing_cycle' => $data['billing_cycle'],
+                            'price' => $data['price'],
+                            // La tabla de ciclos del original ya no aplica al precio nuevo.
+                            'cycle_prices' => null,
+                            'is_active' => true,
+                        ])->save();
+
+                        Notification::make()
+                            ->title('Plan a medida creado')
+                            ->body('Ajusta lo que incluye y contrátalo desde la ficha del cliente.')
+                            ->success()->send();
+
+                        return redirect(static::getUrl('edit', ['record' => $custom]));
+                    }),
             ])
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([
@@ -177,6 +283,7 @@ class ProductResource extends Resource
                         ->icon('heroicon-o-arrow-trending-up')
                         ->color('primary')
                         ->deselectRecordsAfterCompletion()
+                        ->modalDescription('Cambia la tarifa de los planes elegidos. Los servicios ya contratados conservan su precio pactado.')
                         ->form([
                             Forms\Components\Radio::make('mode')->label('Cómo ajustar')
                                 ->options([
@@ -201,7 +308,19 @@ class ProductResource extends Resource
                                 // generaría facturas en negativo.
                                 $price = max(0, $data['round'] ? round($price) : round($price, 2));
 
-                                $product->update(['price' => $price]);
+                                // Los precios de los otros ciclos siguen al principal:
+                                // subir el mensual y dejar el anual viejo rompería la tabla.
+                                $cyclePrices = collect($product->cycle_prices ?? [])
+                                    ->map(function (array $row) use ($data) {
+                                        $adjusted = $data['mode'] === 'percent'
+                                            ? (float) $row['price'] * (1 + ((float) $data['value'] / 100))
+                                            : (float) $row['price'] + (float) $data['value'];
+
+                                        return ['cycle' => $row['cycle'], 'price' => max(0, $data['round'] ? round($adjusted) : round($adjusted, 2))];
+                                    })
+                                    ->values()->all();
+
+                                $product->update(['price' => $price, 'cycle_prices' => $cyclePrices ?: null]);
                             }
 
                             Notification::make()

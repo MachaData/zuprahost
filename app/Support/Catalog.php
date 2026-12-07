@@ -100,6 +100,7 @@ class Catalog
         return static::sortByPresentation(
             static::safely(fn () => Product::query()
                 ->where('is_active', true)
+                ->whereNull('client_id')
                 ->whereIn('category', self::PLAN_CATEGORIES)
                 ->orderBy('price')
                 ->get(), collect())
@@ -117,6 +118,7 @@ class Catalog
     {
         return static::safely(fn () => Product::query()
             ->where('is_active', true)
+                ->whereNull('client_id')
             ->where('category', 'dominio')
             ->orderBy('price')
             ->get(), collect());
@@ -133,6 +135,7 @@ class Catalog
     {
         $cheapest = static::safely(fn () => Product::query()
             ->where('is_active', true)
+                ->whereNull('client_id')
             ->selectRaw('category, min(price) as from_price')
             ->groupBy('category')
             ->pluck('from_price', 'category'), collect());
@@ -180,11 +183,7 @@ class Catalog
     /** Etiqueta legible del ciclo de cobro, para poner junto al precio. */
     public static function cycleSuffix(?string $cycle): string
     {
-        return match ($cycle) {
-            'mensual' => '/mes',
-            'anual' => '/año',
-            default => '',
-        };
+        return BillingCycle::suffix($cycle);
     }
 
     /**

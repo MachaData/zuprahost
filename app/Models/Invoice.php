@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\BillingSettings;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -11,7 +12,7 @@ class Invoice extends Model
 {
     protected $fillable = [
         'client_id', 'code', 'issued_at', 'due_at', 'subtotal', 'tax',
-        'total', 'status', 'payment_method', 'notes',
+        'total', 'prices_include_tax', 'status', 'payment_method', 'notes',
         'period_start', 'period_end', 'attachment_path', 'attachment_name',
         'document_type', 'series', 'number', 'sunat_status', 'sunat_response',
         'sunat_pdf_path', 'sunat_xml_path', 'sunat_cdr_path',
@@ -29,7 +30,17 @@ class Invoice extends Model
         'tax' => 'decimal:2',
         'total' => 'decimal:2',
         'sunat_response' => 'array',
+        'prices_include_tax' => 'boolean',
     ];
+
+    protected static function booted(): void
+    {
+        // La forma de calcular el impuesto se fija al emitir. Cambiar después
+        // la preferencia general no debe mover los totales de esta factura.
+        static::creating(function (Invoice $invoice) {
+            $invoice->prices_include_tax ??= BillingSettings::pricesIncludeTax();
+        });
+    }
 
     public function client(): BelongsTo
     {
@@ -47,18 +58,31 @@ class Invoice extends Model
     }
 
     /**
-     * Recalculate subtotal/tax/total from the related items.
+     * Recalcula subtotal, impuesto y total a partir de las líneas.
+     *
+     * Con precios que ya incluyen el impuesto, el total es la suma de las
+     * líneas y el impuesto se desglosa hacia adentro; si no lo incluyen, se
+     * suma encima. Cada factura recuerda con cuál de las dos se emitió.
      *
      * Cambiar el total cambia el saldo, así que el estado se revisa después:
      * si no, agregar un ítem a una factura ya cobrada la dejaría marcada como
      * "pagado" con deuda pendiente.
      */
-    public function recalculateTotals(float $taxRate = 0.18): void
+    public function recalculateTotals(?float $taxRate = null): void
     {
-        $subtotal = (float) $this->items()->sum('total');
-        $this->subtotal = round($subtotal, 2);
-        $this->tax = round($subtotal * $taxRate, 2);
-        $this->total = round($this->subtotal + $this->tax, 2);
+        $taxRate ??= BillingSettings::taxRate();
+        $lines = round((float) $this->items()->sum('total'), 2);
+
+        if ($this->prices_include_tax) {
+            $this->total = $lines;
+            $this->subtotal = round($lines / (1 + $taxRate), 2);
+            $this->tax = round($lines - (float) $this->subtotal, 2);
+        } else {
+            $this->subtotal = $lines;
+            $this->tax = round($lines * $taxRate, 2);
+            $this->total = round($lines + (float) $this->tax, 2);
+        }
+
         $this->saveQuietly();
 
         app(\App\Services\PaymentManager::class)->syncInvoiceStatus($this);
@@ -243,11 +267,27 @@ class Invoice extends Model
             ->value('paid_at');
     }
 
+    /**
+     * Siguiente código libre del año.
+     *
+     * Se parte del número más alto ya usado y no de cuántas facturas hay:
+     * contando, borrar una factura hacía que la siguiente repitiera un
+     * código existente y el alta fallara.
+     */
     public static function generateCode(): string
     {
-        $year = now()->format('Y');
-        $count = static::whereYear('created_at', $year)->count() + 1;
+        $prefix = 'INV-'.now()->format('Y').'-';
 
-        return sprintf('INV-%s-%05d', $year, $count);
+        $last = static::query()
+            ->where('code', 'like', $prefix.'%')
+            ->pluck('code')
+            ->map(fn (string $code) => (int) substr($code, strlen($prefix)))
+            ->max() ?? 0;
+
+        do {
+            $code = $prefix.str_pad((string) ++$last, 5, '0', STR_PAD_LEFT);
+        } while (static::where('code', $code)->exists());
+
+        return $code;
     }
 }

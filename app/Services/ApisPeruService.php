@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Models\Invoice;
 use App\Models\Setting;
+use App\Support\BillingSettings;
+use App\Support\Branding;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
@@ -41,19 +43,39 @@ class ApisPeruService
         $client = $invoice->client;
 
         $tipoDoc = $invoice->document_type === 'factura' ? '01' : '03'; // 01=Factura, 03=Boleta
-        $tipoDocCliente = $invoice->document_type === 'factura' ? '6' : '1'; // 6=RUC, 1=DNI
 
-        $igvRate = (float) config('apisperu.igv_rate', 0.18);
+        // Si el cliente pidió el comprobante con otros datos fiscales, mandan
+        // esos: son los que declaró para esta factura.
+        $docType = $invoice->billing_document_type ?: $client->document_type;
+        $docNumber = $invoice->billing_document_number ?: $client->document_number;
+        $docName = $invoice->billing_name ?: $client->name;
 
-        $details = $invoice->items->map(function ($item) use ($igvRate) {
-            $valorUnitario = round((float) $item->unit_price / (1 + $igvRate), 2);
+        // Catálogo 06 de SUNAT: 6 = RUC, 1 = DNI, 4 = carné de extranjería,
+        // 7 = pasaporte, 0 = sin documento.
+        $tipoDocCliente = match ($docType) {
+            'ruc' => '6', 'dni' => '1', 'ce' => '4', 'pasaporte' => '7', default => '0',
+        };
+
+        $igvRate = BillingSettings::taxRate();
+        $includesTax = (bool) $invoice->prices_include_tax;
+
+        // Cada línea se desglosa igual que la cabecera. Antes las líneas
+        // suponían precios con IGV y la cabecera lo sumaba encima: los
+        // importes no cuadraban entre sí y SUNAT rechaza un comprobante así.
+        $details = $invoice->items->map(function ($item) use ($igvRate, $includesTax) {
             $cantidad = (float) $item->quantity;
+            $valorUnitario = $includesTax
+                ? round((float) $item->unit_price / (1 + $igvRate), 2)
+                : round((float) $item->unit_price, 2);
+            $precioUnitario = $includesTax
+                ? round((float) $item->unit_price, 2)
+                : round((float) $item->unit_price * (1 + $igvRate), 2);
             $valorVenta = round($valorUnitario * $cantidad, 2);
             $igv = round($valorVenta * $igvRate, 2);
 
             return [
                 'codProducto' => (string) ($item->service_id ?? $item->id),
-                'unidad' => 'NIU',
+                'unidad' => 'ZZ', // Servicio
                 'descripcion' => $item->description,
                 'cantidad' => $cantidad,
                 'mtoValorUnitario' => $valorUnitario,
@@ -63,11 +85,17 @@ class ApisPeruService
                 'igv' => $igv,
                 'tipAfeIgv' => 10, // Gravado - Operación Onerosa
                 'totalImpuestos' => $igv,
-                'mtoPrecioUnitario' => (float) $item->unit_price,
+                'mtoPrecioUnitario' => $precioUnitario,
             ];
         })->values()->all();
 
+        // Los datos de la empresa se cargan en Configuración; las variables
+        // de entorno quedan como respaldo para instalaciones antiguas.
         $company = config('apisperu.company');
+        $company['ruc'] = Setting::get('company_ruc') ?: $company['ruc'];
+        $company['razon_social'] = Setting::get('company_name') ?: $company['razon_social'];
+        $company['nombre_comercial'] = Branding::name();
+        $company['address']['direccion'] = Setting::get('company_address') ?: $company['address']['direccion'];
 
         return [
             'ublVersion' => '2.1',
@@ -86,8 +114,8 @@ class ApisPeruService
             ],
             'client' => [
                 'tipoDoc' => $tipoDocCliente,
-                'numDoc' => $client->document_number,
-                'rznSocial' => $client->name,
+                'numDoc' => $docNumber,
+                'rznSocial' => $docName,
             ],
             'mtoOperGravadas' => (float) $invoice->subtotal,
             'mtoIGV' => (float) $invoice->tax,
