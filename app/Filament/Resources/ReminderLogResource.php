@@ -15,6 +15,8 @@ use Illuminate\Database\Eloquent\Model;
  */
 class ReminderLogResource extends Resource
 {
+    use \App\Filament\Concerns\SpanishLabels;
+
     protected static ?string $model = ReminderLog::class;
 
     protected static ?string $navigationIcon = 'heroicon-o-bell-alert';
@@ -27,7 +29,7 @@ class ReminderLogResource extends Resource
 
     protected static ?string $pluralModelLabel = 'avisos enviados';
 
-    protected static ?int $navigationSort = 5;
+    protected static ?int $navigationSort = 4;
 
     // Lo ven quienes ya ven la cobranza: es parte del mismo trabajo.
     public static function canViewAny(): bool

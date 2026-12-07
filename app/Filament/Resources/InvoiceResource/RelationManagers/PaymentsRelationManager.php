@@ -19,10 +19,7 @@ class PaymentsRelationManager extends RelationManager
     {
         return $form->schema([
             Forms\Components\TextInput::make('amount')->label('Monto')->numeric()->prefix('S/')->required(),
-            Forms\Components\Select::make('method')->label('Método')->options([
-                'yape' => 'Yape', 'plin' => 'Plin', 'transferencia' => 'Transferencia',
-                'efectivo' => 'Efectivo', 'manual' => 'Pago manual', 'otro' => 'Otro',
-            ])->default('transferencia')->required(),
+            Forms\Components\Select::make('method')->label('Método')->options(fn () => \App\Models\PaymentMethod::methodOptions())->default('transferencia')->required(),
             Forms\Components\DatePicker::make('paid_at')->label('Fecha de pago')->default(now()),
             Forms\Components\TextInput::make('operation_code')->label('Código de operación'),
             Forms\Components\Select::make('status')->label('Estado')->options([
@@ -40,9 +37,10 @@ class PaymentsRelationManager extends RelationManager
             ->columns([
                 Tables\Columns\TextColumn::make('paid_at')->label('Fecha')->date(),
                 Tables\Columns\TextColumn::make('amount')->label('Monto')->money('PEN'),
-                Tables\Columns\TextColumn::make('method')->label('Método')->badge(),
-                Tables\Columns\TextColumn::make('status')->label('Estado')->badge()
-                    ->colors(['success' => 'aprobado', 'warning' => 'pendiente', 'danger' => 'rechazado']),
+                Tables\Columns\TextColumn::make('method')->label('Método')->badge()
+                    ->formatStateUsing(fn (?string $state) => \App\Models\PaymentMethod::methodOptions()[$state] ?? ucfirst((string) $state))
+                    ->color('gray'),
+                \App\Support\Status::column('status', 'payment', 'Estado'),
             ])
             ->headerActions([
                 Tables\Actions\CreateAction::make()

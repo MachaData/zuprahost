@@ -27,6 +27,8 @@ class Settings extends Page implements HasForms
 
     protected static ?string $navigationGroup = 'Administración';
 
+    protected static ?int $navigationSort = 2;
+
     protected static ?string $navigationLabel = 'Configuración';
 
     protected static ?string $title = 'Configuración';

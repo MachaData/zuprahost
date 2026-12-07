@@ -5,6 +5,7 @@ namespace App\Filament\Resources;
 use App\Filament\Resources\HostingResource\Pages;
 use App\Models\Hosting;
 use App\Filament\Concerns\AuthorizesWithPermissions;
+use App\Support\Status;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Resources\Resource;
@@ -13,6 +14,8 @@ use Filament\Tables\Table;
 
 class HostingResource extends Resource
 {
+    use \App\Filament\Concerns\SpanishLabels;
+
     use AuthorizesWithPermissions;
 
     public static function permissionName(): string
@@ -133,10 +136,7 @@ class HostingResource extends Resource
                         default => 'success',
                     }),
                 Tables\Columns\TextColumn::make('expires_at')->label('Vence')->date()->sortable(),
-                Tables\Columns\BadgeColumn::make('status')->label('Estado')->colors([
-                    'success' => 'activo', 'warning' => 'suspendido',
-                    'danger' => 'vencido', 'gray' => 'cancelado',
-                ]),
+                Status::column('status', 'hosting', 'Estado'),
             ])
             ->filters([
                 Tables\Filters\SelectFilter::make('status')->label('Estado')->options([

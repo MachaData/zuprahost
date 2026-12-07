@@ -23,6 +23,8 @@ use Illuminate\Support\Carbon;
 
 class ServiceResource extends Resource
 {
+    use \App\Filament\Concerns\SpanishLabels;
+
     use AuthorizesWithPermissions;
 
     public static function permissionName(): string

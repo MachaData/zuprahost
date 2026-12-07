@@ -19,14 +19,8 @@ class TicketsRelationManager extends RelationManager
             ->columns([
                 Tables\Columns\TextColumn::make('code')->label('Código'),
                 Tables\Columns\TextColumn::make('subject')->label('Asunto'),
-                Tables\Columns\TextColumn::make('priority')->label('Prioridad')->badge(),
-                Tables\Columns\TextColumn::make('status')->label('Estado')->badge()
-                    ->colors([
-                        'info' => 'abierto',
-                        'warning' => ['en_proceso', 'esperando_cliente'],
-                        'success' => 'resuelto',
-                        'gray' => 'cerrado',
-                    ]),
+                \App\Support\Status::column('priority', 'priority', 'Prioridad'),
+                \App\Support\Status::column('status', 'ticket', 'Estado'),
                 Tables\Columns\TextColumn::make('created_at')->label('Creado')->since(),
             ])
             ->actions([

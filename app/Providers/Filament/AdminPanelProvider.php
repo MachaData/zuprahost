@@ -42,12 +42,15 @@ class AdminPanelProvider extends PanelProvider
             ->colors([
                 'primary' => Color::Indigo,
             ])
+            // El orden sigue el trabajo de cada día: a quién se le vende, qué
+            // tiene contratado, qué se le cobra y qué pide; el catálogo y la
+            // administración, que se tocan poco, van al final.
             ->navigationGroups([
                 'Clientes',
-                'Catálogo',
                 'Servicios',
-                'Finanzas',
+                'Facturación',
                 'Soporte',
+                'Catálogo',
                 'Administración',
             ])
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\\Filament\\Resources')

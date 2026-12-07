@@ -5,6 +5,7 @@ namespace App\Filament\Resources;
 use App\Filament\Resources\LicenseResource\Pages;
 use App\Models\License;
 use App\Filament\Concerns\AuthorizesWithPermissions;
+use App\Support\Status;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Resources\Resource;
@@ -13,6 +14,8 @@ use Filament\Tables\Table;
 
 class LicenseResource extends Resource
 {
+    use \App\Filament\Concerns\SpanishLabels;
+
     use AuthorizesWithPermissions;
 
     public static function permissionName(): string
@@ -68,10 +71,7 @@ class LicenseResource extends Resource
                 Tables\Columns\TextColumn::make('expires_at')->label('Vence')->date()->sortable(),
                 Tables\Columns\TextColumn::make('used_activations')->label('Usos')
                     ->formatStateUsing(fn ($state, License $r) => "{$state}/{$r->max_activations}"),
-                Tables\Columns\BadgeColumn::make('status')->label('Estado')->colors([
-                    'success' => 'activa', 'danger' => 'vencida',
-                    'warning' => 'suspendida', 'gray' => 'cancelada',
-                ]),
+                Status::column('status', 'license', 'Estado'),
             ])
             ->filters([
                 Tables\Filters\SelectFilter::make('status')->label('Estado')->options([

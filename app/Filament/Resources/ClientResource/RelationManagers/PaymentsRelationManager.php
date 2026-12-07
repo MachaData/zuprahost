@@ -19,14 +19,11 @@ class PaymentsRelationManager extends RelationManager
             ->columns([
                 Tables\Columns\TextColumn::make('paid_at')->label('Fecha')->date(),
                 Tables\Columns\TextColumn::make('amount')->label('Monto')->money('PEN'),
-                Tables\Columns\TextColumn::make('method')->label('Método')->badge(),
+                Tables\Columns\TextColumn::make('method')->label('Método')->badge()
+                    ->formatStateUsing(fn (?string $state) => \App\Models\PaymentMethod::methodOptions()[$state] ?? ucfirst((string) $state))
+                    ->color('gray'),
                 Tables\Columns\TextColumn::make('operation_code')->label('Operación'),
-                Tables\Columns\TextColumn::make('status')->label('Estado')->badge()
-                    ->colors([
-                        'success' => 'aprobado',
-                        'warning' => 'pendiente',
-                        'danger' => 'rechazado',
-                    ]),
+                \App\Support\Status::column('status', 'payment', 'Estado'),
             ]);
     }
 }

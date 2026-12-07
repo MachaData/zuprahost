@@ -35,7 +35,7 @@ class DomainsRelationManager extends RelationManager
                 Tables\Columns\TextColumn::make('name')->label('Dominio'),
                 Tables\Columns\TextColumn::make('provider')->label('Proveedor'),
                 Tables\Columns\TextColumn::make('expires_at')->label('Vence')->date(),
-                Tables\Columns\TextColumn::make('status')->label('Estado')->badge(),
+                \App\Support\Status::column('status', 'domain', 'Estado'),
             ])
             ->headerActions([
                 Tables\Actions\CreateAction::make(),

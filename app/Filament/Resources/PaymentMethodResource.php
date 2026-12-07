@@ -13,6 +13,8 @@ use Filament\Tables\Table;
 
 class PaymentMethodResource extends Resource
 {
+    use \App\Filament\Concerns\SpanishLabels;
+
     use AuthorizesWithPermissions;
 
     public static function permissionName(): string
@@ -24,13 +26,13 @@ class PaymentMethodResource extends Resource
 
     protected static ?string $navigationIcon = 'heroicon-o-wallet';
 
-    protected static ?string $navigationGroup = 'Finanzas';
+    protected static ?string $navigationGroup = 'Catálogo';
 
     protected static ?string $modelLabel = 'método de pago';
 
     protected static ?string $pluralModelLabel = 'métodos de pago';
 
-    protected static ?int $navigationSort = 3;
+    protected static ?int $navigationSort = 2;
 
     public static function form(Form $form): Form
     {

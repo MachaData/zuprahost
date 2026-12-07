@@ -9,6 +9,7 @@ use App\Models\PaymentMethod;
 use App\Services\ApisPeruService;
 use App\Services\PaymentManager;
 use App\Filament\Concerns\AuthorizesWithPermissions;
+use App\Support\Status;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Notifications\Notification;
@@ -18,6 +19,8 @@ use Filament\Tables\Table;
 
 class InvoiceResource extends Resource
 {
+    use \App\Filament\Concerns\SpanishLabels;
+
     use AuthorizesWithPermissions;
 
     public static function permissionName(): string
@@ -29,7 +32,7 @@ class InvoiceResource extends Resource
 
     protected static ?string $navigationIcon = 'heroicon-o-document-text';
 
-    protected static ?string $navigationGroup = 'Finanzas';
+    protected static ?string $navigationGroup = 'Facturación';
 
     protected static ?string $modelLabel = 'factura';
 
@@ -157,14 +160,8 @@ class InvoiceResource extends Resource
                     ->state(fn (Invoice $r) => $r->balance())
                     ->weight('bold')
                     ->color(fn (Invoice $r) => $r->balance() > 0 ? 'danger' : 'success'),
-                Tables\Columns\BadgeColumn::make('status')->label('Estado')->colors([
-                    'success' => 'pagado', 'warning' => 'pendiente', 'danger' => 'vencido',
-                    'gray' => 'anulado', 'info' => 'parcial',
-                ]),
-                Tables\Columns\BadgeColumn::make('sunat_status')->label('SUNAT')->toggleable()->colors([
-                    'gray' => 'no_enviado', 'info' => 'enviado',
-                    'success' => 'aceptado', 'danger' => 'rechazado',
-                ]),
+                Status::column('status', 'invoice', 'Estado'),
+                Status::column('sunat_status', 'sunat', 'SUNAT')->toggleable(),
                 Tables\Columns\TextColumn::make('invoice_requested_at')->label('Factura pedida')
                     ->badge()
                     ->state(fn (Invoice $r) => $r->invoiceWasRequested()
@@ -211,10 +208,9 @@ class InvoiceResource extends Resource
                             ->numeric()->prefix('S/')->required()
                             ->minValue(0.01)
                             ->helperText(fn (Invoice $r) => 'Saldo actual: S/ '.number_format($r->balance(), 2)),
-                        Forms\Components\Select::make('method')->label('Método')->options([
-                            'yape' => 'Yape', 'plin' => 'Plin', 'transferencia' => 'Transferencia bancaria',
-                            'efectivo' => 'Efectivo', 'manual' => 'Pago manual', 'otro' => 'Otro',
-                        ])->required(),
+                        // Los mismos métodos que ve el cliente, más efectivo y manual.
+                        Forms\Components\Select::make('method')->label('Método')
+                            ->options(fn () => \App\Models\PaymentMethod::methodOptions())->required(),
                         Forms\Components\DatePicker::make('paid_at')->label('Fecha del cobro')->required(),
                         Forms\Components\TextInput::make('operation_code')->label('Código de operación'),
                         Forms\Components\Textarea::make('admin_note')->label('Observación'),

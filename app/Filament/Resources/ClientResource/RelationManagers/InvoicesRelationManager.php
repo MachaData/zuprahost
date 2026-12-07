@@ -21,14 +21,7 @@ class InvoicesRelationManager extends RelationManager
                 Tables\Columns\TextColumn::make('issued_at')->label('Emisión')->date(),
                 Tables\Columns\TextColumn::make('due_at')->label('Vence')->date(),
                 Tables\Columns\TextColumn::make('total')->label('Total')->money('PEN'),
-                Tables\Columns\TextColumn::make('status')->label('Estado')->badge()
-                    ->colors([
-                        'success' => 'pagado',
-                        'warning' => 'pendiente',
-                        'danger' => 'vencido',
-                        'gray' => 'anulado',
-                        'info' => 'parcial',
-                    ]),
+                \App\Support\Status::column('status', 'invoice', 'Estado'),
             ])
             ->actions([
                 Tables\Actions\Action::make('ver')

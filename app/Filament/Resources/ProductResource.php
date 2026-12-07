@@ -16,6 +16,8 @@ use Illuminate\Database\Eloquent\Collection;
 
 class ProductResource extends Resource
 {
+    use \App\Filament\Concerns\SpanishLabels;
+
     use AuthorizesWithPermissions;
 
     public static function permissionName(): string
@@ -28,6 +30,8 @@ class ProductResource extends Resource
     protected static ?string $navigationIcon = 'heroicon-o-cube';
 
     protected static ?string $navigationGroup = 'Catálogo';
+
+    protected static ?int $navigationSort = 1;
 
     protected static ?string $navigationLabel = 'Planes y productos';
 

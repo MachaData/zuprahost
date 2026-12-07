@@ -7,6 +7,7 @@ use App\Filament\Resources\ClientResource\RelationManagers;
 use App\Models\Client;
 use App\Models\User;
 use App\Filament\Concerns\AuthorizesWithPermissions;
+use App\Support\Status;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Notifications\Notification;
@@ -18,6 +19,8 @@ use Illuminate\Support\Str;
 
 class ClientResource extends Resource
 {
+    use \App\Filament\Concerns\SpanishLabels;
+
     use AuthorizesWithPermissions;
 
     public static function permissionName(): string
@@ -195,21 +198,8 @@ class ClientResource extends Resource
                 Tables\Columns\TextColumn::make('phone')
                     ->label('Teléfono')
                     ->toggleable(),
-                Tables\Columns\BadgeColumn::make('type')
-                    ->label('Tipo')
-                    ->colors([
-                        'gray' => 'natural',
-                        'info' => 'empresa',
-                        'warning' => 'agencia',
-                    ]),
-                Tables\Columns\BadgeColumn::make('status')
-                    ->label('Estado')
-                    ->colors([
-                        'success' => 'activo',
-                        'gray' => 'prospecto',
-                        'warning' => 'suspendido',
-                        'danger' => 'deudor',
-                    ]),
+                Status::column('type', 'client_type', 'Tipo'),
+                Status::column('status', 'client', 'Estado'),
                 Tables\Columns\TextColumn::make('services_count')
                     ->label('Servicios')
                     ->counts('services')

@@ -17,6 +17,8 @@ use Illuminate\Validation\Rules\Password;
 
 class UserResource extends Resource
 {
+    use \App\Filament\Concerns\SpanishLabels;
+
     // El alias deja llegar al permiso de Spatie después de las comprobaciones
     // propias; `parent::` saltaría el trait y devolvería siempre true.
     use AuthorizesWithPermissions {
@@ -33,6 +35,8 @@ class UserResource extends Resource
     protected static ?string $navigationIcon = 'heroicon-o-user-group';
 
     protected static ?string $navigationGroup = 'Administración';
+
+    protected static ?int $navigationSort = 1;
 
     protected static ?string $modelLabel = 'usuario';
 

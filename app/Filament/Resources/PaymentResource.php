@@ -7,6 +7,7 @@ use App\Models\Payment;
 use App\Models\PaymentMethod;
 use App\Services\PaymentManager;
 use App\Filament\Concerns\AuthorizesWithPermissions;
+use App\Support\Status;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Notifications\Notification;
@@ -16,6 +17,8 @@ use Filament\Tables\Table;
 
 class PaymentResource extends Resource
 {
+    use \App\Filament\Concerns\SpanishLabels;
+
     use AuthorizesWithPermissions;
 
     public static function permissionName(): string
@@ -27,7 +30,7 @@ class PaymentResource extends Resource
 
     protected static ?string $navigationIcon = 'heroicon-o-banknotes';
 
-    protected static ?string $navigationGroup = 'Finanzas';
+    protected static ?string $navigationGroup = 'Facturación';
 
     protected static ?string $modelLabel = 'pago';
 
@@ -80,12 +83,12 @@ class PaymentResource extends Resource
                 Tables\Columns\TextColumn::make('client.name')->label('Cliente')->searchable()->sortable(),
                 Tables\Columns\TextColumn::make('invoice.code')->label('Factura')->searchable(),
                 Tables\Columns\TextColumn::make('amount')->label('Monto')->money('PEN')->sortable(),
-                Tables\Columns\TextColumn::make('method')->label('Método')->badge(),
+                Tables\Columns\TextColumn::make('method')->label('Método')->badge()
+                    ->formatStateUsing(fn (?string $state) => \App\Models\PaymentMethod::methodOptions()[$state] ?? ucfirst((string) $state))
+                    ->color('gray'),
                 Tables\Columns\TextColumn::make('paid_at')->label('Fecha')->date()->sortable(),
                 Tables\Columns\ImageColumn::make('receipt_path')->label('Comprobante')->toggleable(),
-                Tables\Columns\BadgeColumn::make('status')->label('Estado')->colors([
-                    'success' => 'aprobado', 'warning' => 'pendiente', 'danger' => 'rechazado',
-                ]),
+                Status::column('status', 'payment', 'Estado'),
             ])
             ->filters([
                 Tables\Filters\SelectFilter::make('status')->label('Estado')->options([

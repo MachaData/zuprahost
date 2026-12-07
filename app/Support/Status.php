@@ -116,6 +116,19 @@ class Status
     }
 
     /**
+     * Columna de estado para una tabla del panel: etiqueta en español y el
+     * color que le toca, igual en todas las pantallas.
+     */
+    public static function column(string $field, string $group, string $label = 'Estado'): \Filament\Tables\Columns\TextColumn
+    {
+        return \Filament\Tables\Columns\TextColumn::make($field)
+            ->label($label)
+            ->badge()
+            ->formatStateUsing(fn (?string $state) => static::label($group, $state))
+            ->color(fn (?string $state) => static::color($group, $state));
+    }
+
+    /**
      * Etiqueta sin saber el grupo: sirve al portal, que pinta estados de
      * servicios, dominios, facturas y licencias con el mismo componente.
      */

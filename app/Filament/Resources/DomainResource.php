@@ -5,6 +5,7 @@ namespace App\Filament\Resources;
 use App\Filament\Resources\DomainResource\Pages;
 use App\Models\Domain;
 use App\Filament\Concerns\AuthorizesWithPermissions;
+use App\Support\Status;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Resources\Resource;
@@ -13,6 +14,8 @@ use Filament\Tables\Table;
 
 class DomainResource extends Resource
 {
+    use \App\Filament\Concerns\SpanishLabels;
+
     use AuthorizesWithPermissions;
 
     public static function permissionName(): string
@@ -103,10 +106,7 @@ class DomainResource extends Resource
                 Tables\Columns\TextColumn::make('provider')->label('Proveedor')->toggleable(),
                 Tables\Columns\TextColumn::make('expires_at')->label('Vence')->date()->sortable()
                     ->color(fn ($state) => $state && $state->isPast() ? 'danger' : ($state && $state->diffInDays(now()) <= 30 ? 'warning' : null)),
-                Tables\Columns\BadgeColumn::make('status')->label('Estado')->colors([
-                    'success' => 'activo', 'warning' => 'por_vencer',
-                    'danger' => 'vencido', 'gray' => 'suspendido',
-                ]),
+                Status::column('status', 'domain', 'Estado'),
                 Tables\Columns\IconColumn::make('auto_renew')->label('Auto')->boolean()->toggleable(),
             ])
             ->filters([
